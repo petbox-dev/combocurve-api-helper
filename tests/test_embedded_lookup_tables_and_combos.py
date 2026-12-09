@@ -12,7 +12,7 @@ import requests
 from pytest import MonkeyPatch
 
 from combocurve_api_helper import ComboCurveAPI
-from combocurve_api_helper.base import ItemList
+from combocurve_api_helper.base import Item, ItemList
 from combocurve_api_helper.scenarios import MAX_LOOKUP_TABLE_ASSIGNMENT_RECORDS, MAX_LOOKUP_TABLE_UNASSIGN_WELLS
 from tests.http_fakes import V1, FakeResponse, install_recording_transport, make_offline_api
 
@@ -166,6 +166,19 @@ def test_delete_scenario_combo_without_combo_ids_deletes_the_group(monkeypatch: 
     assert recorder.calls[0].url == f'{COMBOS_URL}?savedName=Sample%20Group%20A'
 
 
+def test_delete_scenario_combo_refuses_more_than_100_combo_ids(monkeypatch: MonkeyPatch) -> None:
+    recorder = install_recording_transport(monkeypatch, FakeResponse(204, headers={'X-Delete-Count': '100'}))
+    api = make_offline_api()
+    combo_ids = [f'{index:024x}' for index in range(101)]
+
+    with pytest.raises(ValueError, match='at most 100'):
+        api.delete_scenario_combo(PROJECT_ID, SCENARIO_ID, 'Sample Group A', combo_ids)
+    assert recorder.calls == []
+
+    api.delete_scenario_combo(PROJECT_ID, SCENARIO_ID, 'Sample Group A', combo_ids[:100])
+    assert len(recorder.calls) == 1
+
+
 def test_delete_scenario_combo_with_combo_ids_repeats_the_key(monkeypatch: MonkeyPatch) -> None:
     recorder = install_recording_transport(monkeypatch, FakeResponse(204, headers={'X-Delete-Count': '2'}))
 
@@ -214,14 +227,33 @@ def test_get_scenario_lookup_table_assignments_carries_the_filters(monkeypatch: 
     assert recorder.calls[0].url == f'{LOOKUP_ASSIGNMENTS_URL}?column=forecast&qualifierName=Sample%20Qualifier'
 
 
-def test_delete_lookup_table_assignment_sends_the_well_ids_as_the_body(monkeypatch: MonkeyPatch) -> None:
-    recorder = install_recording_transport(monkeypatch, FakeResponse(204, headers={'X-Delete-Count': '2'}))
+# The 207 envelope of the unassign since ComboCurve 48.1 (shape seen live 2026-12-08, dev).
+UNASSIGN_ENVELOPE: Item = {
+    'results': [
+        {
+            'status': 'Deleted',
+            'code': 200,
+            'id': WELL_ID_A,
+            'cleared': [{'column': 'dates', 'qualifierName': 'Sample Q'}],
+        },
+        {'status': 'Error', 'code': 404, 'id': WELL_ID_B, 'errors': [{'name': 'LookupTableNotAssigned'}]},
+    ],
+    'successCount': 1,
+    'failedCount': 1,
+}
 
-    headers = make_offline_api().delete_scenario_lookup_table_assignment_by_id(
+
+def test_delete_lookup_table_assignment_sends_the_well_ids_and_returns_the_207_envelope(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    recorder = install_recording_transport(monkeypatch, FakeResponse(207, UNASSIGN_ENVELOPE))
+
+    envelope = make_offline_api().delete_scenario_lookup_table_assignment_by_id(
         PROJECT_ID, SCENARIO_ID, TABLE_ID, [WELL_ID_A, WELL_ID_B]
     )
 
-    assert headers['X-Delete-Count'] == '2'
+    assert envelope == UNASSIGN_ENVELOPE
+    assert (envelope['successCount'], envelope['failedCount']) == (1, 1)
     assert len(recorder.calls) == 1
     assert recorder.calls[0].method == 'DELETE'
     assert recorder.calls[0].url == f'{LOOKUP_ASSIGNMENTS_URL}/{TABLE_ID}'
@@ -229,7 +261,7 @@ def test_delete_lookup_table_assignment_sends_the_well_ids_as_the_body(monkeypat
 
 
 def test_delete_lookup_table_assignment_sends_the_maximum_in_one_request(monkeypatch: MonkeyPatch) -> None:
-    recorder = install_recording_transport(monkeypatch, FakeResponse(204))
+    recorder = install_recording_transport(monkeypatch, FakeResponse(207, UNASSIGN_ENVELOPE))
     well_ids = [WELL_ID_A] * MAX_LOOKUP_TABLE_UNASSIGN_WELLS
 
     make_offline_api().delete_scenario_lookup_table_assignment_by_id(PROJECT_ID, SCENARIO_ID, TABLE_ID, well_ids)
@@ -237,14 +269,25 @@ def test_delete_lookup_table_assignment_sends_the_maximum_in_one_request(monkeyp
     assert [call.body for call in recorder.calls] == [well_ids]
 
 
-def test_delete_lookup_table_assignment_carries_the_incremental_index(monkeypatch: MonkeyPatch) -> None:
-    recorder = install_recording_transport(monkeypatch, FakeResponse(204))
+def test_delete_lookup_table_assignment_carries_the_incremental_index_and_qualifier(monkeypatch: MonkeyPatch) -> None:
+    recorder = install_recording_transport(monkeypatch, FakeResponse(207, UNASSIGN_ENVELOPE))
 
     make_offline_api().delete_scenario_lookup_table_assignment_by_id(
-        PROJECT_ID, SCENARIO_ID, TABLE_ID, [WELL_ID_A], incremental_index=2
+        PROJECT_ID, SCENARIO_ID, TABLE_ID, [WELL_ID_A], incremental_index=2, qualifier_name='Sample Q'
     )
 
-    assert recorder.calls[0].url == f'{LOOKUP_ASSIGNMENTS_URL}/{TABLE_ID}?incrementalIndex=2'
+    assert recorder.calls[0].url == f'{LOOKUP_ASSIGNMENTS_URL}/{TABLE_ID}?incrementalIndex=2&qualifierName=Sample%20Q'
+
+
+def test_delete_lookup_table_assignment_refuses_a_blank_qualifier(monkeypatch: MonkeyPatch) -> None:
+    recorder = install_recording_transport(monkeypatch, FakeResponse(207, UNASSIGN_ENVELOPE))
+
+    with pytest.raises(ValueError, match='qualifier_name'):
+        make_offline_api().delete_scenario_lookup_table_assignment_by_id(
+            PROJECT_ID, SCENARIO_ID, TABLE_ID, [WELL_ID_A], qualifier_name=' '
+        )
+
+    assert recorder.calls == []
 
 
 @pytest.mark.parametrize(

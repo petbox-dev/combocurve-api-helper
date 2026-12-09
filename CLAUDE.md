@@ -184,8 +184,8 @@ do not run in CI or on machines without dev access. The skip predicate uses the 
 loader on purpose: a hand-written filename that does not match makes the predicate always true and the
 live tests silently un-runnable, which is what happened to `test_api.py` (it looked for
 `cc_api_config.json`) until 2.1.0. `test_api.py` is read-only;
-**`test_assignments_live.py` performs writes** (it creates and deletes throwaway `API Helper Fixture Q *`
-scenario qualifiers, a saved combo and a scenario lookup table, and assigns/unassigns the dates model on two wells).
+**`test_assignments_live.py` performs writes** (it creates and deletes throwaway `APIHF <8 hex>`
+scenario qualifiers (at most 16 characters since 48.1, so they do not carry the fixture prefix), a saved combo and a scenario lookup table, and assigns/unassigns the dates model on two wells).
 `test_embedded_lookup_tables_live.py` also performs writes on dev (it creates and deletes a throwaway
 `API Helper Fixture ELT *` embedded lookup table at project and company scope; needs `CC_DEV_PROJECT_ID`).
 The dev target ids are environment variables with **no defaults**, because a real id must not sit in
@@ -198,7 +198,10 @@ production until 2026-11-21, because the dev tenant was not enrolled in Type Cur
 routes since (checked 2026-11-22), so no test writes to production any more. `test_econ_settings_live.py`, `test_formations_live.py`,
 `test_shapefiles_live.py` and `test_production_comments_live.py` also write `API Helper Fixture*` objects on
 dev and delete them; the econ-settings test also needs `CC_DEV_ECON_CATEGORY` and `CC_DEV_ECON_COLUMN_KEY`
-(a real econ column and its category, e.g. `Cash Flow` / `net_income`). Production comments are enabled on
+(a real econ column and its category, e.g. `Cash Flow` / `net_income`). `test_well_calcs_live.py` starts a
+well-calcs run on the first company well and the first project well of dev (`take=1`), which refreshes the
+calculated headers of those existing wells; it creates nothing (the project test needs `CC_DEV_PROJECT_ID`).
+Production comments are enabled on
 dev since 2026-11-22 (they answered `ProductionCommentsDisabledError` before); the company-scope comment needs a
 company well, not a project well. The dev credentials
 path and the fixture prefix live in `tests/live_support.py`; the session-scoped `dev_api` fixture in
@@ -211,7 +214,10 @@ from `tests/`, so the working directory does not matter. A variable already set 
 **Single entrypoint via mixin composition.** `ComboCurveAPI` (`__init__.py`) is an empty class that
 multiply-inherits every endpoint group: `Root, Projects, Scenarios, Production, EconRuns, Wells, Models,
 CompanyModels, Forecasts, TypeCurvesV1Compatibility (over TypeCurves), Directional, ForecastConfigurations,
-OwnershipQualifiers, Exports, EmbeddedLookupTables, EconSettings, ProductionComments, Formations, Shapefiles`. Each of those is a mixin in its own module that
+OwnershipQualifiers, Exports, EmbeddedLookupTables, EconSettings, ProductionComments, Formations, Shapefiles,
+WellCalcs, ProposedWells, InventoryPlans, InventoryScenarios` (the last four are the 48.1 groups; the dev tenant
+answered 404 to every inventory route on 2026-12-08; production answered the list and count calls with 200 but
+held no inventory objects, so beyond those calls the three inventory mixins are not verified live). Each of those is a mixin in its own module that
 subclasses `APIBase`. Users only ever instantiate `ComboCurveAPI`.
 
 **`base.py` is the HTTP engine.** `APIBase` holds the auth object and all request plumbing. For each verb
@@ -312,28 +318,33 @@ connection-failure policy.
 
 Relatedly, `_build_params_string` percent-encodes and drops `None` values, so callers must NOT pre-encode.
 It keeps `,` literal and encodes a space as `%20`, not `+`: `econ_runs` comma-joins its `columns` filter,
-and `scenarios.delete_scenario_qualifiers` forwards already-comma-joined `econNames`/`qualifierNames`
-strings; those wire formats were live-verified unencoded. Don't "fix" that back to the `urlencode` default.
+a wire format live-verified unencoded. Don't "fix" that back to the `urlencode` default.
 **A comma join is not a list in general.** The econ-model unassign route and `delete_scenario_wells` answer
 400 ("`a,b` is not a valid ObjectId") to a comma-joined `wells`, and the forecast-output and production
 `well` filters answer 400 to a comma-joined value too; they take one key per value, which
-`_build_params_string` writes for a sequence value (live 2026-11-05, 2026-11-20 and 2026-11-21). Check each route before you join.
+`_build_params_string` writes for a sequence value (live 2026-11-05, 2026-11-20 and 2026-11-21). Worse, the
+qualifier DELETE reads a comma-joined `qualifierNames` as ONE name and answers 204 with `X-Delete-Count: 0`
+(live 2026-12-08), so `delete_scenario_qualifiers` splits its strings and sends repeated keys. Check each route
+before you join.
 
 **Repeated filters are capped at 100 values per request** on the production, forecast-output, forecast and
-root volume, scenario model-assignment and well-incremental routes, and the forecast-configurations bulk
+root volume, scenario and inventory-scenario model and econ-model assignment, and well-incremental routes, and the forecast-configurations bulk
 DELETE (101 is a 400 or 500, verified live). `APIBase._filter_value_batches` de-duplicates a longer list and
 splits it into batches of 100; `_get_items_in_value_batches` / `_count_items_in_value_batches` are the shared
 get/count loops over those batches. A `skip` or `cursor` filter with more than one batch raises `ValueError`
 (it would apply once per batch; `APIBase._paging_filters_in` is the shared test). An empty list is refused
 with `ValueError`: `_build_params_string` drops it, so the request would read or count every row.
 
-**ComboCurve's project-scoped root volume listing is wrong; the helper does not use it.** With `project` and
-no `forecast`, `/v1/forecast-{daily,monthly}-volumes` returned short pages with no next link and repeated and
-dropped `(forecast, well)` pairs on every dev project above 200 rows, while the HEAD count matched (2026-11-20
-and 2026-11-21). `get_root_forecast_*_volumes` therefore read a `project`-only scope one forecast at a time and
-raise `RuntimeError` when the total differs from the project count (skipped when another filter narrows the
-read) or a `(forecast, well)` pair repeats (the defect keeps the total right, so the count alone cannot catch it). Do not "simplify" it back to one listing
-until ComboCurve fixes the route (`docs/todo/open/project-scoped-root-volumes-repeat-and-drop-rows.md`).
+**ComboCurve's project-scoped root volume listing was wrong until 48.1; the helper reads it checked.** With
+`project` and no `forecast`, `/v1/forecast-{daily,monthly}-volumes` returned short pages with no next link and
+repeated and dropped `(forecast, well)` pairs on every dev project above 200 rows, while the HEAD count matched
+(2026-11-20 and 2026-11-21); 3.3.0 and 3.3.1 read such a scope one forecast at a time. 48.1 fixed the route (dev
+2026-12-08: exact on projects up to 24,798 monthly and 3,983 daily rows), so `get_root_forecast_*_volumes` read
+the one project listing again, but keep the check: `RuntimeError` when the total differs from the project count
+(skipped when another filter narrows the read) or a `(forecast, well)` pair repeats (the old defect kept the total
+right, so the count alone cannot catch it). Do not drop the check. `project` with `well` is still read one forecast
+at a time: the server answers 400 to that pair (2026-12-08). See
+`docs/todo/closed/project-scoped-root-volumes-repeat-and-drop-rows.md`.
 
 **Async jobs share one poll helper, `APIBase._wait_for_job`**, which waits while the status is `pending` or
 `running` (`base.RUNNING_JOB_STATUSES`). Observed final statuses (dev, 2026-11-21/22): shapefile and formation
@@ -343,6 +354,10 @@ empty body must return `_delete_headers(url)`, never `_delete_items` (which pars
 
 **`APIBase.iter_pages(url, params)` is the public page iterator** (lazy, ComboCurve order, unsorted);
 `_get_items_iterator` delegates to it and stays, because a downstream server calls it.
+`iter_pages_with_next_link(url, params)` yields the same pages as `Page(items, next_url)`, so a caller can see
+whether a next page was offered without requesting it; `iter_pages` yields `page.items` from it. Both follow
+`Link` through the one private `_request_pages_with_next_url`. Never name a public method `*_url` unless it
+is a url builder: the route audit (`tests/route_manifest.public_method_names`) skips every `*_url` name.
 
 **Route paths are hand-written and were wrong FIVE times.** `forecast-monthly-volumes`,
 `forecast-daily-volumes`, `wells-identifiers`, `type-curves/{id}/fits/daily` and `.../fits/monthly` all
@@ -352,9 +367,9 @@ resolves each method's `docs.api.combocurve.com/api/<slug>` docstring link to it
 and asserts the paired `*_url` builder produces that item's path — run it (network-gated, like
 `test_docstring_slugs.py`) rather than eyeballing a new route literal.
 
-**Route coverage lives in `tests/route_manifest.json`**: one entry per collection operation (502), with its
-`status` (`wrapped` by a named method, `gap`, `retired`, `not-via-method`); on 2026-11-21 484 are wrapped and
-none is a gap. Regenerate it with `python scripts/generate_route_coverage.py` after any method or collection
+**Route coverage lives in `tests/route_manifest.json`**: one entry per collection operation (546), with its
+`status` (`wrapped` by a named method, `gap`, `retired`, `not-via-method`); on 2026-12-08 528 are wrapped, 17
+are retired, 1 is not-via-method and none is a gap. Regenerate it with `python scripts/generate_route_coverage.py` after any method or collection
 change; `--check` exits 0 (current), 1 (stale) or 2 (collection unavailable), like `generate_docstrings.py`.
 `tests/test_published_routes_are_wrapped.py` fails when the committed file differs from what the generator
 would write, or a status disagrees with what the methods send. To wrap a gap, add the method, regenerate, and
@@ -458,8 +473,9 @@ the template in `scripts/`, never the output** — editing the output makes the 
   commit (`tests/econ_models/test_csv_generated.py`).
 - **`scripts/generate_docstrings.py`** rewrites the `Example response:` / `Example data:` JSON blocks
   in docstrings -- and the shared module-level `*_response` / `*_data` constants appended via
-  `__doc__ +=` -- from the **Postman collection** (a superset of the OpenAPI spec, which is an
-  older/less-complete snapshot missing ~52 ops as of 2026-07). The collection's `<type>` placeholders
+  `__doc__ +=` -- from the **Postman collection** (a superset of the published OpenAPI spec, a Swagger 2.0
+  file last modified 2025-04-30 that lacks 219 of the collection's 546 operations, 48.1 included, as of
+  2026-12-08; ComboCurve's C# SDK docs at csharp.devs.combocurve.com are newer than it). The collection's `<type>` placeholders
   are filled with realistic, deterministic spoof values (numbers as numbers, bools as bools, ISO dates,
   ObjectId-like ids) and duplicated array items are collapsed (see the literal-strings note below), so a docstring shows the response's
   key/value shape without a live call. Each method maps to its operation via the

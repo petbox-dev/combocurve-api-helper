@@ -11,7 +11,7 @@ import pytest
 import requests
 from pytest import MonkeyPatch
 
-from combocurve_api_helper.exports import EXPORT_POLL_SECONDS, EXPORT_WAIT_TIMEOUT_SECONDS
+from combocurve_api_helper.exports import EXPORT_POLL_SECONDS, EXPORT_WAIT_TIMEOUT_SECONDS, EXPORT_WELLS_LIMIT
 from tests.http_fakes import V1, V2, FakeResponse, install_recording_transport, make_offline_api
 
 # export kind (URL segment) -> the snake fragment in the public method names
@@ -59,12 +59,63 @@ def test_post_export_v1_hits_v1_url(monkeypatch: MonkeyPatch) -> None:
     api = make_offline_api()
     transport = install_recording_transport(monkeypatch, FakeResponse(200, [{'id': 'X'}]))
 
-    result = api.post_export({'exportType': 'x'})
+    with pytest.warns(DeprecationWarning, match='2027-01-04'):
+        result = api.post_export({'exportType': 'x'})
 
     assert [(call.method, call.url, call.body) for call in transport.calls] == [
         ('POST', f'{V1}/exports', {'exportType': 'x'})
     ]
     assert result == {'id': 'X'}
+
+
+def test_post_export_v1_warning_names_the_v2_replacements(monkeypatch: MonkeyPatch) -> None:
+    api = make_offline_api()
+    install_recording_transport(monkeypatch, FakeResponse(200, [{'id': 'X'}]))
+
+    with pytest.warns(DeprecationWarning) as recorded:
+        api.post_export({'exportType': 'x'})
+
+    message = str(recorded[0].message)
+    for replacement in KINDS.values():
+        assert f'post_export_{replacement}' in message
+
+
+def _wells(count: int) -> list[str]:
+    return [f'well-{index}' for index in range(count)]
+
+
+def test_forecast_volumes_export_refuses_more_than_25000_wells(monkeypatch: MonkeyPatch) -> None:
+    transport = install_recording_transport(monkeypatch)
+
+    with pytest.raises(ValueError, match='at most 25000'):
+        make_offline_api().post_export_forecast_volumes({'wells': _wells(EXPORT_WELLS_LIMIT + 1)})
+
+    assert transport.calls == []
+
+
+def test_forecast_parameters_export_refuses_more_than_25000_wells(monkeypatch: MonkeyPatch) -> None:
+    transport = install_recording_transport(monkeypatch)
+
+    with pytest.raises(ValueError, match='at most 25000'):
+        make_offline_api().post_export_forecast_parameters({'options': {'wells': _wells(EXPORT_WELLS_LIMIT + 1)}})
+
+    assert transport.calls == []
+
+
+def test_exports_with_25000_wells_or_no_wells_are_sent(monkeypatch: MonkeyPatch) -> None:
+    api = make_offline_api()
+    transport = install_recording_transport(
+        monkeypatch,
+        FakeResponse(202, {'jobId': 'A'}),
+        FakeResponse(202, {'jobId': 'B'}),
+        FakeResponse(202, {'jobId': 'C'}),
+    )
+
+    api.post_export_forecast_volumes({'wells': _wells(EXPORT_WELLS_LIMIT)})
+    api.post_export_forecast_parameters({'options': {'wells': _wells(EXPORT_WELLS_LIMIT)}})
+    api.post_export_forecast_parameters({'projectId': 'p'})
+
+    assert len(transport.calls) == 3
 
 
 def test_export_raises_on_http_error(monkeypatch: MonkeyPatch) -> None:

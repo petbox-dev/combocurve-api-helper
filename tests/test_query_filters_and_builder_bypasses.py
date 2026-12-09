@@ -70,11 +70,13 @@ def test_delete_scenario_qualifiers_sends_the_qualifiers_builder_url(monkeypatch
 
     headers = make_offline_api().delete_scenario_qualifiers(PROJECT_ID, SCENARIO_ID, 'capex,pricing', 'Seller Case')
 
+    # A comma-joined string is split and sent as repeated keys: the route reads a comma-joined value as
+    # one name (verified live 2026-12-08).
     assert recorder.methods_and_urls == [
         (
             'DELETE',
             f'{V1}/projects/{PROJECT_ID}/scenarios/{SCENARIO_ID}/qualifiers'
-            '?econNames=capex,pricing&qualifierNames=Seller%20Case',
+            '?econNames=capex&econNames=pricing&qualifierNames=Seller%20Case',
         )
     ]
     assert headers['X-Delete-Count'] == '1'

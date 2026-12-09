@@ -1,9 +1,11 @@
-"""`APIBase.iter_pages`, the public page iterator, and its identity with `_get_items_iterator`."""
+"""`APIBase.iter_pages`, the public page iterator, and its identity with `_get_items_iterator`; and
+`APIBase.iter_pages_with_next_link`, which yields each page with the next-page url the server offered."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from combocurve_api_helper import Page
 from tests.http_fakes import FakeResponse, install_recording_transport, make_offline_api
 
 if TYPE_CHECKING:
@@ -110,3 +112,53 @@ def test_get_items_flattens_what_iter_pages_yields(monkeypatch: MonkeyPatch) -> 
     items: list[Item] = make_offline_api()._get_items(FIRST_URL)
 
     assert [item['id'] for item in items] == ['a', 'b', 'c', 'd', 'e']
+
+
+def test_a_page_carries_the_next_url_without_sending_the_next_request(monkeypatch: MonkeyPatch) -> None:
+    transport = three_pages(monkeypatch)
+
+    iterator = make_offline_api().iter_pages_with_next_link(FIRST_URL)
+    assert transport.calls == []  # lazy: nothing is sent before the first read
+    first = next(iterator)
+
+    assert first == Page(items=FIRST_PAGE, next_url=SECOND_URL)
+    assert [call.url for call in transport.calls] == [FIRST_URL]
+
+
+def test_the_last_page_has_no_next_url(monkeypatch: MonkeyPatch) -> None:
+    install_recording_transport(monkeypatch, FakeResponse(200, FIRST_PAGE))
+
+    pages = list(make_offline_api().iter_pages_with_next_link(FIRST_URL))
+
+    assert pages == [Page(items=FIRST_PAGE, next_url=None)]
+
+
+def test_the_next_url_keeps_the_request_host_when_link_names_another(monkeypatch: MonkeyPatch) -> None:
+    internal = 'https://external-api-000000000000.us-central1.run.app/v1/projects?take=2&skip=2'
+    install_recording_transport(monkeypatch, FakeResponse(200, FIRST_PAGE, headers=link(internal)))
+
+    first = next(make_offline_api().iter_pages_with_next_link(FIRST_URL))
+
+    assert first.next_url == SECOND_URL
+
+
+def test_the_next_url_is_the_url_the_next_request_is_sent_to(monkeypatch: MonkeyPatch) -> None:
+    transport = three_pages(monkeypatch)
+
+    pages = list(make_offline_api().iter_pages_with_next_link('https://api.combocurve.com/v1/projects', {'take': 2}))
+
+    assert [page.items for page in pages] == [FIRST_PAGE, SECOND_PAGE, THIRD_PAGE]
+    assert [page.next_url for page in pages] == [SECOND_URL, THIRD_URL, None]
+    assert [call.url for call in transport.calls][1:] == [SECOND_URL, THIRD_URL]
+    assert transport.calls[0].params == {'take': 2}
+    assert not transport.calls[1].params
+
+
+def test_iter_pages_yields_the_items_of_iter_pages_with_next_link(monkeypatch: MonkeyPatch) -> None:
+    api: ComboCurveAPI = make_offline_api()
+    three_pages(monkeypatch)
+    with_next_url = [page.items for page in api.iter_pages_with_next_link(FIRST_URL)]
+    three_pages(monkeypatch)
+    from_iter_pages = list(api.iter_pages(FIRST_URL))
+
+    assert from_iter_pages == with_next_url == [FIRST_PAGE, SECOND_PAGE, THIRD_PAGE]

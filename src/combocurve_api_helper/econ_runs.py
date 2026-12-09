@@ -295,6 +295,8 @@ class EconRuns(APIBase):
         Returns the monthly econ results for a specific project id, scenario id,
         and econ run id.
 
+        Since release 48.1 a run with no output parquet answers 409 (it answered 500).
+
         `columns` is REQUIRED by the API -- a request without it returns
         `MonthlyEconResultBadRequestError: "Columns are required"`. Pass the
         snake_case result column names to return, e.g.

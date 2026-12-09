@@ -7,6 +7,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Brings the helper in line with ComboCurve External API release 48.1 (2026-12) and with the per-request limits
+in ComboCurve's C# SDK docs (read 2026-12-08).
+
+### Changed (the API changed under these methods)
+
+- **`delete_scenario_lookup_table_assignment_by_id` returns the 207 envelope**, not the response headers, and
+  takes `qualifier_name`. Since 48.1 the route answers 207 with one result per well (`code` 200 cleared, 404
+  not held in the targeted qualifier, 400 not a well) instead of 204 with `X-Delete-Count`, so the headers no
+  longer say what was cleared. Read `failedCount` / `results`. Without `qualifier_name` the active qualifier
+  of each column is cleared (as before); with it, that qualifier, and an unknown name fails the whole
+  request (404 `QualifierNotFound`). Verified live on dev.
+- **A chunked write refuses an empty `data` with `ValueError('data must hold at least one record')`** before
+  any request. A write with a per-request cap (wells, type curves, forecast parameters, and every write split
+  in this release) used to send nothing and return `[]` for an empty list, as if it had been applied (the
+  methods first split in this release sent a body-less request). A caller
+  that passes a possibly empty list must check it first. If a later request of a split write fails, the earlier
+  requests stay applied and their envelopes are lost with the raised error.
+
+### Added
+
+- Well calcs runs (`WellCalcs`): `post_well_calcs_run` / `post_project_well_calcs_run` start an asynchronous
+  recalculation of the calculated well headers (months produced, cumulative volumes, first/last-month
+  values) for up to 1,000 wells; `get_*_status` and `wait_for_*` poll the job. Production written through
+  the API does not refresh these headers: run this once after a load. Verified live on dev.
+- Proposed wells (`ProposedWells`), inventory plans (`InventoryPlans`, with `promote-wells` and its job) and
+  inventory scenarios (`InventoryScenarios`: plans, econ-model, model and lookup-table assignments,
+  qualifiers): 40 methods for the new inventory routes. The dev tenant answered 404 to every inventory route
+  on 2026-12-08. Production answered the list and count calls with 200 that day, but held no inventory
+  objects, so the by-id reads, the scenario sub-resources and the writes follow the Postman collection and
+  the C# SDK docs and are not verified live.
+- `iter_pages_with_next_link(url, params=None)`: the pages of `iter_pages`, each yielded as a `Page`
+  (`items`, `next_url`; `Page` is exported from the package), so a caller that reads one page can tell
+  whether the server offered a next page without sending the next request. `next_url` is the `Link`
+  `rel="next"` url on the request's scheme and host (the url the iterator requests next), or None on the last
+  page. `iter_pages` now yields `page.items` from it and is otherwise unchanged; both share the one `Link`
+  follower.
+
+### Fixed
+
+- **`delete_scenario_qualifiers` deleted nothing when given two or more qualifier names.** It sent the
+  comma-joined string as one `qualifierNames` value, which the route reads as one name (204,
+  `X-Delete-Count: 0`; verified live on dev). Names now go as repeated keys; each argument also accepts a
+  sequence of names. More than 20 names in either argument are refused before sending (the route answers
+  400 above 20 since 48.1).
+- `get_root_forecast_daily_volumes` / `get_root_forecast_monthly_volumes` with `project` and no `forecast` read
+  the server's project listing again, which 48.1 fixed (exact on dev, 2026-12-08), instead of one listing per
+  forecast. The check stays: `RuntimeError` when the rows differ from the project count or a (forecast, well)
+  pair repeats. Rows now come in server order, not grouped by forecast in `get_forecasts` order; `skip` is
+  accepted with this scope (the count check is then skipped); `cursor` is still refused, because the collection
+  documents none for these routes. `project` with `well`, which the
+  server still refuses, is read one forecast at a time as before.
+- `get_scenario_econ_model_assignments` read the grid 25 rows per request: it now reads pages of 500 (the
+  route's maximum; `take` and `skip` are honored, verified live) and takes `filters` (`model`,
+  `qualifierName`, `wellId` split by 100, `incrementalIndex`).
+- Writes that sent every record in one request now split at the route's per-request cap (a longer request is
+  a whole-request 400): scenarios 20, scenario qualifiers 340 (48.1), saved combos 500 (48.1), scenario lookup
+  tables 500, scenario wells 25,000 ids, projects 200, embedded lookup tables 50, forecast daily and monthly volumes 200 (well records), forecast configurations 100,
+  ownership qualifiers 500, econ models (project and company) 500, forecasts 500. `delete_scenario_combo`
+  refuses more than 100 `combo_ids`.
+- The econ-model assignment POST and PUT (`post_` / `put_<type>_assignments_by_id`) refuse more than 500
+  records with `ValueError` before sending, like the other assignment writes; they sent any number before.
+- `post_export_forecast_volumes` and `post_export_forecast_parameters` refuse more than 25,000 wells before
+  sending (a 400 since 48.1).
+
+### Deprecated
+
+- `post_export` (v1 `POST /v1/exports`) warns with `DeprecationWarning`: ComboCurve stops the v1 exports on
+  2027-01-04. Use `post_export_econ_monthly`, `post_export_econ_one_liners`, `post_export_forecast_parameters`
+  or `post_export_forecast_volumes`.
+
+### Documentation
+
+- Scenario qualifier names are at most 16 characters since 48.1 (a longer one is a per-record 400 in the
+  207 envelope); the live tests' fixture qualifiers now use a 14-character name.
+- 48.1 behavior changes noted on the affected methods: deleting project wells sends a promoted well back to
+  proposed; a scenario rename changes only the name; forecast create returns `id`; forecast and assignment
+  writes refuse facilities and proposed wells; type-curve normalization writes clear per-well multipliers
+  and fit reads return only the `fitType` curve (no 1900-01-01 `swDate`); failed or expired exports read
+  `failed` at once; monthly econ results of a run without output answer 409.
+
 ## [3.3.1] - 2026-11-22
 
 ### Fixed

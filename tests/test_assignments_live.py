@@ -7,13 +7,14 @@
 - Lookup-table assignment: create a throwaway scenario lookup table, assign it to one well in a throwaway
   qualifier, read it back (by id and as a list), and unassign it.
 
-Every object is named with `FIXTURE_PREFIX` and a uuid suffix, and is deleted in a `finally`; each test
+Every object is named with `FIXTURE_PREFIX` and a uuid suffix (a qualifier, at most 16 characters, with
+`QUALIFIER_FIXTURE_PREFIX` and 8 hex digits), and is deleted in a `finally`; each test
 then checks that nothing of that name is left. Every qualifier is deleted with
 `delete_scenario_qualifiers`, which must answer `X-Delete-Count: 1`.
 
 Skipped unless CC_LIVE_TEST=1, ~/.combocurve/dev holds an unzipped ComboCurve credential download, and
 CC_DEV_PROJECT_ID, CC_DEV_SCENARIO_ID and CC_DEV_DATES_MODEL_ID are set, so CI and other machines are
-unaffected. The two-well, combo and lookup-table tests were written 2026-11-21 and have not been run yet.
+unaffected. All of them were run on dev on 2026-12-08.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from tests.live_support import FIXTURE_PREFIX, live_tests_enabled
+from tests.live_support import FIXTURE_PREFIX, QUALIFIER_FIXTURE_PREFIX, live_tests_enabled
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -53,8 +54,9 @@ def _fixture_name(kind: str) -> str:
 @contextmanager
 def _fixture_qualifier(api: ComboCurveAPI) -> Iterator[str]:
     """A throwaway qualifier in the `dates` column; deleted on exit, which must delete exactly one."""
-    name = _fixture_name('Q')
-    api.post_scenario_qualifiers(PROJECT_ID, SCENARIO_ID, [{'econModel': 'dates', 'name': name}])
+    name = f'{QUALIFIER_FIXTURE_PREFIX} {uuid.uuid4().hex[:8]}'
+    created: Any = api.post_scenario_qualifiers(PROJECT_ID, SCENARIO_ID, [{'econModel': 'dates', 'name': name}])
+    assert created[0]['successCount'] == 1, created
     try:
         yield name
     finally:
@@ -162,11 +164,9 @@ def test_saved_combo_delete_by_combo_ids(dev_api: ComboCurveAPI) -> None:
 def test_lookup_table_assignment_read_and_unassign(dev_api: ComboCurveAPI) -> None:
     """Assign a throwaway lookup table in a throwaway (not active) qualifier, read it, unassign it.
 
-    The unassign route has no qualifier parameter and clears only the column's ACTIVE qualifier, so for
-    the fixture qualifier it answers `X-Delete-Count: 0` and changes nothing (documented on
-    `delete_scenario_lookup_table_assignment_by_id`, verified 2026-11-12). Clearing the active qualifier
-    would overwrite an assignment this test did not create, so that case is not tested here. The
-    fixture qualifier is deleted before the table, which removes the assignment.
+    Since ComboCurve 48.1 the unassign answers a 207 envelope, one result per well, and takes
+    `qualifierName`. Without it the active qualifier is targeted, where the well does not hold the fixture
+    table (404 result); with the fixture qualifier the well is cleared (200 result). Verified 2026-12-08.
     """
     (well,) = _scenario_wells(dev_api, 1)
     table_name = _fixture_name('LT')
@@ -193,8 +193,18 @@ def test_lookup_table_assignment_read_and_unassign(dev_api: ComboCurveAPI) -> No
             listed: Any = dev_api.get_scenario_lookup_table_assignments(PROJECT_ID, SCENARIO_ID, filters)
             assert any(well in [str(well_id) for well_id in entry.get('wellIds', [])] for entry in listed), listed
 
-            headers = dev_api.delete_scenario_lookup_table_assignment_by_id(PROJECT_ID, SCENARIO_ID, table_id, [well])
-            assert headers.get('X-Delete-Count') == '0', dict(headers)
+            in_active: Any = dev_api.delete_scenario_lookup_table_assignment_by_id(
+                PROJECT_ID, SCENARIO_ID, table_id, [well]
+            )
+            assert [result['code'] for result in in_active['results']] == [404], in_active
+            in_fixture: Any = dev_api.delete_scenario_lookup_table_assignment_by_id(
+                PROJECT_ID, SCENARIO_ID, table_id, [well], qualifier_name=qualifier
+            )
+            assert [result['code'] for result in in_fixture['results']] == [200], in_fixture
+            listed_after: Any = dev_api.get_scenario_lookup_table_assignments(PROJECT_ID, SCENARIO_ID, filters)
+            assert not any(well in [str(well_id) for well_id in entry.get('wellIds', [])] for entry in listed_after), (
+                listed_after
+            )
     finally:
         for table in tables():
             dev_api.delete_scenario_lookup_table_by_id(PROJECT_ID, str(table['id']))

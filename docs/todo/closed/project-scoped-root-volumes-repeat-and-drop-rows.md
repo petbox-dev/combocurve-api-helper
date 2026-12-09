@@ -1,8 +1,11 @@
 # Project-scoped root volume listing repeats and drops rows
 
+Closed: 2026-12-08 -- settled by: ComboCurve 48.1 fixed the route (exact on every dev project, monthly up to 29,333 rows and daily up to 24,798; on production, six projects up to 29,007 rows, both); the helper reads the project listing again and keeps the count and repeated-pair checks; `project` with `well` (still a 400) stays per forecast
+If this was wrong, you will see: `RuntimeError` from `get_root_forecast_*_volumes` naming a row total that differs from the project count, or a repeated (forecast, well) pair
+
 Severity: medium
 Opened: 2026-11-20
-Updated: 2026-11-21 (second investigation on dev; per-forecast fallback implemented and verified, below)
+Updated: 2026-12-08 (closed; the sections below the "Re-check after ComboCurve release 48.1" heading are the history of the 2026-11 per-forecast read, which 3.4.0 keeps only for `project` with `well`)
 
 ## What happens now
 
@@ -59,7 +62,7 @@ Page size changes which rows go wrong, never fixes it (monthly):
 | 3,983 | 3,983 rows, 348 repeated | 3,983 rows, 268 repeated | 3,983 rows, 114 repeated |
 
 Ordering cannot be requested: the collection documents no `sort` for the root volume routes, and
-`sort=well` or `sort=-forecast` returns 400 `FieldNameFilterError: Unrecognized filter `sort``. The
+`sort=well` or `sort=-forecast` returns 400 ``FieldNameFilterError: Unrecognized filter `sort` ``. The
 collection documents no `cursor` for them either (the path-level routes document both).
 
 The forecast-scoped listing is clean on every dev forecast checked: rows equal the count, no repeated
@@ -133,7 +136,7 @@ forecast-scoped listing per forecast with the caller's other filters (`project` 
 `forecast`, so `well` with `project` now works). Rows are grouped by forecast in `get_forecasts`
 order. A row total that differs from the project count raises `RuntimeError`; the check (and the
 count) is skipped when `well`, `startDate`, `endDate` or any other filter except `take` and a `skip`
-of 0 has a value. `skip` other than 0 and `cursor` are refused with this scope. The counts are
+of 0 has a value. (Then: `skip` other than 0 and `cursor` were refused with this scope; the 3.4.0 listing accepts them.) The counts are
 unchanged. Offline tests: `tests/test_root_volumes_per_forecast.py`.
 
 Live check, dev, read-only, through the new method with `{'project': P}`:
@@ -147,8 +150,8 @@ Live check, dev, read-only, through the new method with `{'project': P}`:
 `{'project': P, 'well': [3 wells]}` on the 3,983-row project: 33 rows over 12 forecasts, equal to
 the sum of the forecast-and-well counts, no repeats, no row outside the filter.
 
-The item stays open: the server defect is ComboCurve's to fix (reported 2026-11-22, see below), and the
-fallback costs a
+(Then:) The item stayed open: the server defect was ComboCurve's to fix (reported 2026-11-22, see below), and the
+fallback cost a
 listing per forecast (the 24,798-row project took about 11 minutes). When ComboCurve fixes the
 project-scoped listing, the fallback can go.
 
@@ -187,6 +190,35 @@ call per forecast; report the defect to ComboCurve support so the fallback can g
 - `src/combocurve_api_helper/root.py`: `get_root_forecast_daily_volumes`, `get_root_forecast_monthly_volumes`
 - `src/combocurve_api_helper/forecasts.py`: path-level volume methods; cross-reference docstrings
 - `src/combocurve_api_helper/base.py`: `_request_items_pages`, `_next_page_url_on_request_origin`
+
+## Re-check after ComboCurve release 48.1 (dev, 2026-12-08)
+
+The 48.1 release note lists this as fixed ("project-scoped root forecast volumes now return every row
+exactly once across pages"). The reproduction above, monthly, `take` 200, on the server's project-scoped
+listing (not the helper's fallback):
+
+| Project rows (count) | Rows | Distinct | Repeated | Missing vs forecast-scoped union |
+|---|---|---|---|---|
+| 216 | 216 | 216 | 0 | 0 |
+| 263 | 263 | 263 | 0 | 0 |
+| 573 | 573 | 573 | 0 | 0 |
+| 1,107 | 1,107 | 1,107 | 0 | 0 |
+| 3,983 | 3,983 | 3,983 | 0 | 0 |
+| 24,798 | 24,798 | 24,798 | 0 | 0 |
+| 29,333 | 29,333 | 29,333 | 0 | n/a (count and distinct only) |
+
+Daily, the same projects up to 3,983 rows, and the 24,798-row project through the helper: rows equal the
+count, no repeated pair. `project` with `well` still
+answers 400 ("When a `well` filter is supplied a single `forecast` filter must also be used"), monthly and daily.
+
+Done: the getters read the project listing and keep the checks (count, repeated pair); `project` with `well`
+stays per forecast. Through the helper, the 3,983-row project took 69 s monthly and 75 s daily (92 s and 78 s
+per forecast before): the gain is small there, because the transfer dominates. The 24,798-row project took
+464 s monthly (639 s per forecast before) and 479 s daily, 24,798 rows each, checks passed.
+
+Production tenant (read-only, 2026-12-08): six projects spread over the 158 with 201 to 30,000 monthly rows
+(210, 966, 2,522, 4,833, 10,712 and 29,007 rows) passed the helper's checks, monthly and daily; the largest took
+159 s monthly and 401 s daily.
 
 ## Reported to ComboCurve (2026-11-22)
 

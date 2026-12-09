@@ -36,8 +36,8 @@ def _require_volume_scope(filters: Optional[QueryFilters]) -> QueryFilters:
 
     The scope is `project` or `forecast`. A `well` filter also needs `forecast`: verified live
     2026-11-20 on dev, the API returns 400 for `well` alone and for `project` with `well`, and accepts
-    `well` with `forecast`. The list methods read `project` without `forecast` one forecast at a time and
-    do not call this for that scope, so there `well` with `project` is accepted.
+    `well` with `forecast`. The list methods do not call this for the `project` scope without `forecast`;
+    with `well` they read it one forecast at a time, so there `well` with `project` is accepted.
     """
     if filters and filters.get('well') and not filters.get('forecast'):
         raise ValueError(
@@ -55,17 +55,51 @@ def _require_volume_scope(filters: Optional[QueryFilters]) -> QueryFilters:
     return filters
 
 
-# The filters that leave the per-forecast fallback's rows comparable with the project count: `project` itself,
-# `forecast` when it is empty (no forecast scope), `take`, which sets the page size, not the rows returned, and
-# `skip`, which can only be 0 there (any other value is refused). Any other filter with a value (`well`,
-# `startDate`, `endDate`, ...) skips the count check.
-_COUNT_COMPARABLE_VOLUME_FILTERS = frozenset({'project', 'forecast', 'take', 'skip'})
+# The filters that leave a project-scoped read's rows comparable with the project count: `project` itself,
+# `forecast` when it is empty (no forecast scope) and `take`, which sets the page size, not the rows returned.
+# A `skip` of 0 is comparable too. Any other filter with a value (`well`, `startDate`, `endDate`, a `skip`
+# above 0, `cursor`, ...) skips the count check.
+_COUNT_COMPARABLE_VOLUME_FILTERS = frozenset({'project', 'forecast', 'take'})
 
 
-def _project_read_one_forecast_at_a_time(filters: Optional[QueryFilters]) -> Optional[str]:
+def _narrows_the_project_rows(filters: QueryFilters) -> bool:
+    """True when a filter of `filters` narrows a project-scoped volume read below the whole project, so the
+    project count does not apply to its rows."""
+    for key, value in filters.items():
+        if value is None or key in _COUNT_COMPARABLE_VOLUME_FILTERS:
+            continue
+        if key == 'skip' and str(value).strip() == '0':
+            continue
+        return True
+    return False
+
+
+def _check_project_volume_rows(rows: ItemList, project_id: str, expected_count: Optional[int], read_name: str) -> None:
+    """Raise `RuntimeError` when `rows` of project `project_id` hold a (forecast, well) pair twice, or, when
+    `expected_count` is given, when their total differs from it. Before ComboCurve 48.1 the server's project
+    listing repeated some pairs and dropped as many others at a total equal to the count, so the total alone
+    proves nothing: the listing is one row per (forecast, well), and a repeated pair is the defect."""
+    seen_pairs: set[tuple[object, object]] = set()
+    for row in rows:
+        pair = (row.get('forecast'), row.get('well'))
+        if pair in seen_pairs:
+            raise RuntimeError(
+                f'the {read_name} of project {project_id} repeats the (forecast, well) pair {pair}: the rows are '
+                'repeated (or the project changed during the read)'
+            )
+        seen_pairs.add(pair)
+
+    if expected_count is not None and len(rows) != expected_count:
+        raise RuntimeError(
+            f'the {read_name} of project {project_id} returned {len(rows)} volume rows, but the project count is '
+            f'{expected_count}: the rows are incomplete or repeated (or the project changed during the read)'
+        )
+
+
+def _project_only_scope(filters: Optional[QueryFilters]) -> Optional[str]:
     """The project id when `filters` scopes a root volume listing to `project` and not to `forecast` (the
-    scope whose server listing repeats and drops rows, which the getters replace with one listing per
-    forecast); None for any other scope. A `project` that is not one id string is refused."""
+    scope whose listing the getters read checked, see `_get_project_root_volumes_checked`); None for any
+    other scope. A `project` that is not one id string is refused."""
     if not filters or not filters.get('project') or filters.get('forecast'):
         return None
     project_id = filters['project']
@@ -334,26 +368,54 @@ class Root(APIBase):
         filters: Optional[QueryFilters],
     ) -> ItemList:
         """The rows of a root volume listing (`build_url` is the daily or monthly url builder, `count` its count
-        method). A `forecast` scope is read as sent. A `project` scope without `forecast` is read one forecast at
-        a time, because the server's project-scoped listing repeats and drops rows (see the public getters)."""
-        project_id = _project_read_one_forecast_at_a_time(filters)
+        method). A `forecast` scope is read as sent. A `project` scope without `forecast` is read as one project
+        listing and checked (see the public getters), or, with `well`, which the server refuses with `project`,
+        one forecast at a time."""
+        project_id = _project_only_scope(filters)
         if project_id is None or filters is None:
             return self._get_items_in_value_batches(
                 build_url, _require_volume_scope(filters), 'well', {'take': GET_LIMIT}
             )
-        return self._get_project_root_volumes_per_forecast(build_url, count, project_id, filters)
+        # `is not None`, not truthiness: an empty `well` list must reach the per-forecast read, which refuses it;
+        # the project listing would drop it from the query and read the whole project.
+        if filters.get('well') is not None:
+            return self._get_project_root_volumes_per_forecast(build_url, project_id, filters)
+        return self._get_project_root_volumes_checked(build_url, count, project_id, filters)
 
-    def _get_project_root_volumes_per_forecast(
+    def _get_project_root_volumes_checked(
         self,
         build_url: Callable[[Optional[QueryFilters]], str],
         count: Callable[[Optional[QueryFilters]], int],
         project_id: str,
         filters: QueryFilters,
     ) -> ItemList:
-        """The rows of project `project_id`'s root volume listing, read one forecast at a time (`filters`
-        without `project`, plus each forecast), checked for a repeated (forecast, well) pair and, when no other
-        filter narrows the read, against the project count. Paging filters are refused: every forecast request
-        would apply them on its own."""
+        """The rows of project `project_id`'s root volume listing, read as the server's project listing and
+        checked: no repeated (forecast, well) pair, and, when no filter narrows the read, a row total equal to
+        the project count. Before ComboCurve 48.1 that listing repeated and dropped rows while its count stayed
+        right; the check makes a return of that defect raise instead of returning wrong rows."""
+        if filters.get('cursor') is not None:
+            raise ValueError(
+                "'cursor' cannot be combined with a project-scoped root volume read: the collection documents no "
+                "'cursor' for these routes. Pass 'skip' to page, or 'forecast' to read one forecast."
+            )
+        expected_count = None if _narrows_the_project_rows(filters) else count({'project': project_id})
+        # An empty `forecast` (this scope has none) is not sent: the route could read `forecast=` as a filter.
+        listing_filters = {key: value for key, value in filters.items() if key != 'forecast'}
+        rows = self._get_items(build_url(listing_filters), {'take': GET_LIMIT})
+        _check_project_volume_rows(rows, project_id, expected_count, 'listing')
+        return rows
+
+    def _get_project_root_volumes_per_forecast(
+        self,
+        build_url: Callable[[Optional[QueryFilters]], str],
+        project_id: str,
+        filters: QueryFilters,
+    ) -> ItemList:
+        """The rows of project `project_id`'s root volume listing for a `well` filter, read one forecast at a
+        time (`filters` without `project`, plus each forecast), because the server refuses `well` with
+        `project` (400 "a single `forecast` filter must also be used", dev 2026-12-08). Checked for a repeated
+        (forecast, well) pair. Paging filters are refused: every forecast request would apply them on its
+        own."""
         self._filter_value_batches(filters, 'well')  # refuses an empty `well` list before any request
         paging_keys = self._paging_filters_in(filters)
         if paging_keys:
@@ -362,11 +424,6 @@ class Root(APIBase):
                 f'forecast at a time, and every forecast request would apply {paging_keys[0]!r} on its own. '
                 f"Pass 'forecast' to page through one forecast."
             )
-
-        narrowed = any(
-            value is not None and key not in _COUNT_COMPARABLE_VOLUME_FILTERS for key, value in filters.items()
-        )
-        expected_count = None if narrowed else count({'project': project_id})
 
         filters_without_project = {key: value for key, value in filters.items() if key != 'project'}
         wells = filters_without_project.get('well')
@@ -379,25 +436,8 @@ class Root(APIBase):
             forecast_filters = {**filters_without_project, 'forecast': str(forecast['id'])}
             rows.extend(self._get_items_in_value_batches(build_url, forecast_filters, 'well', {'take': GET_LIMIT}))
 
-        # The server defect repeats some pairs and drops as many others, so a total equal to the count proves
-        # nothing on its own: the listing is one row per (forecast, well), so a repeated pair is the defect.
-        seen_pairs: set[tuple[object, object]] = set()
-        for row in rows:
-            pair = (row.get('forecast'), row.get('well'))
-            if pair in seen_pairs:
-                raise RuntimeError(
-                    f'the per-forecast read of project {project_id} repeats the (forecast, well) pair {pair}: the '
-                    'rows are repeated (or the project changed during the read)'
-                )
-            seen_pairs.add(pair)
-
-        if expected_count is not None and len(rows) != expected_count:
-            raise RuntimeError(
-                f'the per-forecast read of project {project_id} returned {len(rows)} volume rows, but the project '
-                f'count is {expected_count}: the rows are incomplete or repeated (or the project changed during '
-                'the read)'
-            )
-
+        # `well` narrows the rows, so the project count does not apply: only the repeated-pair check runs.
+        _check_project_volume_rows(rows, project_id, None, 'per-forecast read')
         return rows
 
     def get_root_forecast_daily_volumes(self, filters: Optional[QueryFilters] = None) -> ItemList:
@@ -416,23 +456,23 @@ class Root(APIBase):
         most 100 per request, so a longer list is split into requests of 100 wells and the volumes are combined
         into one list.
 
-        `project` without `forecast` is read one forecast at a time. The server's own project-scoped listing
-        returns wrong rows above one page of 200: it repeats some (forecast, well) rows and leaves others out,
-        or ends early on a short page with no next link, while the count stays right (dev 2026-11-21: a
-        3,983-row project came back with 348 pairs twice and 348 missing; projects of 216 to 1,107 rows came
-        back as one short page). The `forecast` scope was exact on every dev forecast (up to 6,890 rows). So
-        this method sends one HEAD `count_root_forecast_daily_volumes({'project': P})`, lists the project's
-        forecasts with `Forecasts.get_forecasts(P)`, then one listing per forecast with the caller's filters,
-        `project` replaced by `forecast` (so a `well` filter is valid here). Cost: one count, one forecast
-        list and one listing (paged by 200) per forecast. The rows come grouped by forecast, in the order
-        `get_forecasts` returns the forecasts, and in server order within a forecast. If the row total differs
-        from the count, `RuntimeError` names both numbers, and a (forecast, well) pair read twice raises
-        `RuntimeError` too, on every read (the server defect repeats and drops pairs at an equal total). Either
-        means the rows are still wrong (or the project changed during the read). The count check is skipped,
-        and the count not sent, when any filter other than `project`, `take` and a `skip` of 0 has a value
-        (`well`, `startDate`, `endDate`), because the project count does not apply to the narrowed rows. `skip`
-        (other than 0) and `cursor` are refused with `ValueError` with this scope, because each forecast request
-        would apply them on its own.
+        `project` without `forecast` is read as the server's project listing, and checked. Until ComboCurve
+        48.1 that listing returned wrong rows above one page of 200 while its count stayed right (repeated and
+        missing (forecast, well) pairs, or an early stop on a short page; dev 2026-11-21), and 3.3.0 and 3.3.1
+        read the project one forecast at a time instead. Since 48.1 it is exact (dev 2026-12-08: projects of 216
+        to 24,798 monthly rows and 216 to 3,983 daily rows, no pair repeated or missing). The check stays: one
+        HEAD `count_root_forecast_daily_volumes({'project': P})`, then `RuntimeError` when the row total differs
+        from it or a (forecast, well) pair is read twice (the old defect repeated and dropped pairs at an equal
+        total). The count is not sent, and the total not checked, when any filter other than `project`, `take`
+        and a `skip` of 0 has a value (`startDate`, `endDate`, `skip`). A `cursor` is refused with `ValueError`:
+        the collection documents no `cursor` for these routes.
+
+        `project` with `well` is read one forecast at a time, because the server refuses that pair (400 "a
+        single `forecast` filter must also be used", dev 2026-12-08): the project's forecasts come from
+        `Forecasts.get_forecasts(P)`, and each listing carries the caller's filters with `project` replaced by
+        `forecast`. Those rows come grouped by forecast, in `get_forecasts` order. A repeated pair raises
+        `RuntimeError`; `skip` (other than 0) and `cursor` are refused with `ValueError`, because each forecast
+        request would apply them on its own.
 
         https://docs.api.combocurve.com/api/get-root-forecast-daily-volumes
 
@@ -487,7 +527,7 @@ class Root(APIBase):
 
         With `project` alone the count is right and is not affected by the listing defect described in
         `get_root_forecast_daily_volumes` (it equals the sum of the per-forecast counts on every dev project,
-        2026-11-21); that method sends this count to check its per-forecast read.
+        2026-11-21); that method sends this count to check its project read.
 
         https://docs.api.combocurve.com/api/head-root-forecast-daily-volumes
         """
@@ -511,23 +551,9 @@ class Root(APIBase):
         most 100 per request, so a longer list is split into requests of 100 wells and the volumes are combined
         into one list.
 
-        `project` without `forecast` is read one forecast at a time. The server's own project-scoped listing
-        returns wrong rows above one page of 200: it repeats some (forecast, well) rows and leaves others out,
-        or ends early on a short page with no next link, while the count stays right (dev 2026-11-21: a
-        3,983-row project came back with 348 pairs twice and 348 missing; projects of 216 to 1,107 rows came
-        back as one short page). The `forecast` scope was exact on every dev forecast (up to 6,890 rows). So
-        this method sends one HEAD `count_root_forecast_monthly_volumes({'project': P})`, lists the project's
-        forecasts with `Forecasts.get_forecasts(P)`, then one listing per forecast with the caller's filters,
-        `project` replaced by `forecast` (so a `well` filter is valid here). Cost: one count, one forecast
-        list and one listing (paged by 200) per forecast. The rows come grouped by forecast, in the order
-        `get_forecasts` returns the forecasts, and in server order within a forecast. If the row total differs
-        from the count, `RuntimeError` names both numbers, and a (forecast, well) pair read twice raises
-        `RuntimeError` too, on every read (the server defect repeats and drops pairs at an equal total). Either
-        means the rows are still wrong (or the project changed during the read). The count check is skipped,
-        and the count not sent, when any filter other than `project`, `take` and a `skip` of 0 has a value
-        (`well`, `startDate`, `endDate`), because the project count does not apply to the narrowed rows. `skip`
-        (other than 0) and `cursor` are refused with `ValueError` with this scope, because each forecast request
-        would apply them on its own.
+        `project` without `forecast` is read as the server's project listing, and checked, exactly as in
+        `get_root_forecast_daily_volumes` (with `count_root_forecast_monthly_volumes` as the count); `project`
+        with `well` is read one forecast at a time, as there.
 
         https://docs.api.combocurve.com/api/get-root-forecast-monthly-volumes
 
@@ -582,7 +608,7 @@ class Root(APIBase):
 
         With `project` alone the count is right and is not affected by the listing defect described in
         `get_root_forecast_monthly_volumes` (it equals the sum of the per-forecast counts on every dev project,
-        2026-11-21); that method sends this count to check its per-forecast read.
+        2026-11-21); that method sends this count to check its project read.
 
         https://docs.api.combocurve.com/api/head-root-forecast-monthly-volumes
         """

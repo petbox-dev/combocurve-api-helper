@@ -19,8 +19,14 @@ from combocurve_api_helper.config import find_native_credentials_directory
 # production.
 DEV_CREDENTIALS_DIRECTORY = Path.home() / '.combocurve' / 'dev'
 
-# Every object a live test writes carries this prefix, so a leaked one is recognisable and safe to delete.
+# Every object a live test writes carries this prefix, except a scenario qualifier (see below), so a leaked
+# one is recognisable and safe to delete.
 FIXTURE_PREFIX = 'API Helper Fixture'
+
+# A scenario qualifier name is at most 16 characters since ComboCurve 48.1 (a longer one is a per-record 400
+# inside the 207 envelope; verified live 2026-12-08, dev), so `FIXTURE_PREFIX` does not fit. A fixture
+# qualifier is this prefix, a space and 8 hex digits (14 characters).
+QUALIFIER_FIXTURE_PREFIX = 'APIHF'
 
 LIVE_TEST_SKIP_REASON = 'requires CC_LIVE_TEST=1 and ~/.combocurve/dev credentials'
 

@@ -14,8 +14,44 @@ def test_scenario_assignments_url_and_fetch(monkeypatch: pytest.MonkeyPatch) -> 
     result: object = api.get_scenario_econ_model_assignments('p', 'sc')
     assert result == [{'grid': 'row'}]
     assert [(call.method, call.url, call.params) for call in transport.calls] == [
-        ('GET', f'{SCENARIO}/assignments/econ-models', None)
+        ('GET', f'{SCENARIO}/assignments/econ-models', {'take': 500})
     ]
+
+
+def test_scenario_econ_model_assignments_split_well_ids_by_100(monkeypatch: pytest.MonkeyPatch) -> None:
+    well_ids = [f'{index:024x}' for index in range(101)]
+    transport = install_recording_transport(monkeypatch, FakeResponse(200, [{'w': 1}]), FakeResponse(200, [{'w': 2}]))
+
+    result: object = make_offline_api().get_scenario_econ_model_assignments(
+        'p', 'sc', {'wellId': well_ids, 'model': 'dates'}
+    )
+
+    assert result == [{'w': 1}, {'w': 2}]
+    assert [call.url.count('wellId=') for call in transport.calls] == [100, 1]
+    assert all('model=dates' in call.url for call in transport.calls)
+
+
+def test_delete_scenario_qualifiers_sends_each_name_as_a_repeated_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    transport = install_recording_transport(monkeypatch, FakeResponse(204, None, headers={'X-Delete-Count': '2'}))
+
+    make_offline_api().delete_scenario_qualifiers('p', 'sc', ['dates'], ['Seller', 'Buyer'])
+
+    assert transport.calls[0].url.endswith('?econNames=dates&qualifierNames=Seller&qualifierNames=Buyer')
+
+
+@pytest.mark.parametrize(
+    ('econ_names', 'qualifier_names'),
+    [('dates', [f'Q{index}' for index in range(21)]), ([f'e{index}' for index in range(21)], 'P50'), ('dates', 'A,')],
+)
+def test_delete_scenario_qualifiers_refuses_too_many_or_blank_names(
+    monkeypatch: pytest.MonkeyPatch, econ_names: Any, qualifier_names: Any
+) -> None:
+    transport = install_recording_transport(monkeypatch)
+
+    with pytest.raises(ValueError):
+        make_offline_api().delete_scenario_qualifiers('p', 'sc', econ_names, qualifier_names)
+
+    assert transport.calls == []
 
 
 def test_delete_scenario_qualifiers_uses_plural_econ_names(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -11,6 +11,8 @@ from .base import LIST_SORT_ORDER, WELL_LIST_SORT_ORDER, APIBase, Item, ItemList
 
 GET_LIMIT = 200
 GET_LIMIT_OUTPUTS_ARIES = 1000
+POST_FORECASTS_LIMIT = 500  # records per POST (C# SDK docs, read 2026-12-08)
+PUT_VOLUMES_LIMIT = 200  # well records per forecast daily or monthly volumes PUT (C# SDK docs, read 2026-12-08)
 
 
 # Forecast volume rows are keyed by well only.
@@ -159,7 +161,6 @@ class Forecasts(APIBase):
                 "id": "5e272d38b78910dd2a1bd691",
                 "name": "Example",
                 "runDate": "2020-01-01",
-                "running": true,
                 "tags": [
                     {
                         "createdAt": "2020-01-01",
@@ -168,7 +169,7 @@ class Forecasts(APIBase):
                         "updatedAt": "2020-01-01"
                     }
                 ],
-                "type": "string",
+                "type": "probabilistic",
                 "updatedAt": "2020-01-01"
             }
         ]
@@ -191,6 +192,10 @@ class Forecasts(APIBase):
     def post_forecasts(self, project_id: str, data: ItemList) -> list[WriteResponse]:
         """
         Creates new forecasts for a specific project id.
+
+        A `data` of more than 500 forecasts is sent in requests of 500, one envelope per request. Since release 48.1
+        the create response returns the forecast `id`, and creating a forecast whose name already exists answers a
+        clear error instead of a 500.
 
         https://docs.api.combocurve.com/api/post-forecasts
 
@@ -232,7 +237,7 @@ class Forecasts(APIBase):
         }
         """
         url = self.get_forecasts_url(project_id)
-        forecasts = cast('list[WriteResponse]', self._post_items(url, data))
+        forecasts = cast('list[WriteResponse]', self._post_items(url, data, POST_FORECASTS_LIMIT))
 
         return forecasts
 
@@ -246,6 +251,8 @@ class Forecasts(APIBase):
     ) -> ItemList:
         """
         Scope a list of well id's to a specific forecast, for a given project.
+
+        Since release 48.1 forecast writes refuse facilities and proposed wells.
 
         Optionally, specify the `chunksize` to control how many wells are posted
         per request to avoid HTTP 413 Content Too Large or 504 Gateway Timeout errors
@@ -725,7 +732,6 @@ class Forecasts(APIBase):
             "id": "5e272d38b78910dd2a1bd691",
             "name": "Example",
             "runDate": "2020-01-01",
-            "running": true,
             "tags": [
                 {
                     "createdAt": "2020-01-01",
@@ -734,7 +740,7 @@ class Forecasts(APIBase):
                     "updatedAt": "2020-01-01"
                 }
             ],
-            "type": "string",
+            "type": "probabilistic",
             "updatedAt": "2020-01-01"
         }
         """
@@ -872,6 +878,8 @@ class Forecasts(APIBase):
                             "endDate": "2020-01-01",
                             "qEnd": 123.45,
                             "qStart": 123.45,
+                            "flatValue": 123.45,
+                            "targetDSwEffSec": 123.45,
                             "realizedDSwEffSec": 123.45,
                             "segmentIndex": 123,
                             "segmentType": "string",
@@ -901,6 +909,8 @@ class Forecasts(APIBase):
                             "endDate": "2020-01-01",
                             "qEnd": 123.45,
                             "qStart": 123.45,
+                            "flatValue": 123.45,
+                            "targetDSwEffSec": 123.45,
                             "realizedDSwEffSec": 123.45,
                             "segmentIndex": 123,
                             "segmentType": "string",
@@ -922,6 +932,8 @@ class Forecasts(APIBase):
                             "endDate": "2020-01-01",
                             "qEnd": 123.45,
                             "qStart": 123.45,
+                            "flatValue": 123.45,
+                            "targetDSwEffSec": 123.45,
                             "realizedDSwEffSec": 123.45,
                             "segmentIndex": 123,
                             "segmentType": "string",
@@ -943,6 +955,8 @@ class Forecasts(APIBase):
                             "endDate": "2020-01-01",
                             "qEnd": 123.45,
                             "qStart": 123.45,
+                            "flatValue": 123.45,
+                            "targetDSwEffSec": 123.45,
                             "realizedDSwEffSec": 123.45,
                             "segmentIndex": 123,
                             "segmentType": "string",
@@ -965,6 +979,8 @@ class Forecasts(APIBase):
                             "endDate": "2020-01-01",
                             "qEnd": 123.45,
                             "qStart": 123.45,
+                            "flatValue": 123.45,
+                            "targetDSwEffSec": 123.45,
                             "realizedDSwEffSec": 123.45,
                             "segmentIndex": 123,
                             "segmentType": "string",
@@ -981,20 +997,21 @@ class Forecasts(APIBase):
                 "reviewedAt": "2020-01-01",
                 "reviewedBy": "string",
                 "runDate": "2020-01-01",
-                "status": "string",
+                "status": "approved",
                 "typeCurve": "string",
                 "typeCurveApplySettings": {
                     "applyNormalization": true,
-                    "fpdSource": "string",
+                    "fpdSource": "first_prod_date",
                     "riskFactor": 123.45
                 },
                 "typeCurveData": {
                     "name": "Example",
-                    "type": "string"
+                    "type": "rate"
                 },
                 "updatedAt": "2020-01-01",
                 "well": "string",
-                "data_freq": "string"
+                "data_freq": "string",
+                "xAxis": "cumsum_oil"
             }
         ]
         """
@@ -1038,6 +1055,8 @@ class Forecasts(APIBase):
                         "endDate": "2020-01-01",
                         "qEnd": 123.45,
                         "qStart": 123.45,
+                        "flatValue": 123.45,
+                        "targetDSwEffSec": 123.45,
                         "realizedDSwEffSec": 123.45,
                         "segmentIndex": 123,
                         "segmentType": "string",
@@ -1067,6 +1086,8 @@ class Forecasts(APIBase):
                         "endDate": "2020-01-01",
                         "qEnd": 123.45,
                         "qStart": 123.45,
+                        "flatValue": 123.45,
+                        "targetDSwEffSec": 123.45,
                         "realizedDSwEffSec": 123.45,
                         "segmentIndex": 123,
                         "segmentType": "string",
@@ -1088,6 +1109,8 @@ class Forecasts(APIBase):
                         "endDate": "2020-01-01",
                         "qEnd": 123.45,
                         "qStart": 123.45,
+                        "flatValue": 123.45,
+                        "targetDSwEffSec": 123.45,
                         "realizedDSwEffSec": 123.45,
                         "segmentIndex": 123,
                         "segmentType": "string",
@@ -1109,6 +1132,8 @@ class Forecasts(APIBase):
                         "endDate": "2020-01-01",
                         "qEnd": 123.45,
                         "qStart": 123.45,
+                        "flatValue": 123.45,
+                        "targetDSwEffSec": 123.45,
                         "realizedDSwEffSec": 123.45,
                         "segmentIndex": 123,
                         "segmentType": "string",
@@ -1131,6 +1156,8 @@ class Forecasts(APIBase):
                         "endDate": "2020-01-01",
                         "qEnd": 123.45,
                         "qStart": 123.45,
+                        "flatValue": 123.45,
+                        "targetDSwEffSec": 123.45,
                         "realizedDSwEffSec": 123.45,
                         "segmentIndex": 123,
                         "segmentType": "string",
@@ -1147,20 +1174,21 @@ class Forecasts(APIBase):
             "reviewedAt": "2020-01-01",
             "reviewedBy": "string",
             "runDate": "2020-01-01",
-            "status": "string",
+            "status": "rejected",
             "typeCurve": "string",
             "typeCurveApplySettings": {
                 "applyNormalization": true,
-                "fpdSource": "string",
+                "fpdSource": "first_prod_date_monthly_calc",
                 "riskFactor": 123.45
             },
             "typeCurveData": {
                 "name": "Example",
-                "type": "string"
+                "type": "ratio"
             },
             "updatedAt": "2020-01-01",
             "well": "string",
-            "data_freq": "string"
+            "data_freq": "string",
+            "xAxis": "cumsum_oil"
         }
         """
         url = self.get_forecast_output_by_id_url(project_id, forecast_id, output_id)
@@ -1177,8 +1205,9 @@ class Forecasts(APIBase):
 
         Scope: this one forecast, named in the path. To read several forecasts, call this once per
         forecast (`get_forecasts` lists them), or call `Root.get_root_forecast_daily_volumes` with a
-        `project` filter: ComboCurve's own project-scoped listing returns wrong rows (dev, 2026-11-21), so that
-        method reads the project one forecast at a time and checks the total against the project count.
+        `project` filter: before ComboCurve 48.1 its project-scoped listing returned wrong rows (dev, 2026-11-21),
+        so that method reads the project listing once and checks it against the project count (with a `well`
+        filter it reads one forecast at a time).
 
         `filters['well']` may be a list of well ids, sent as repeated `well` keys. The API accepts
         at most 100 per request, so a longer list is split into requests of 100 wells and the volumes
@@ -1239,7 +1268,7 @@ class Forecasts(APIBase):
         `X-Query-Count` header of a HEAD request (no documents are fetched). A `well` list
         longer than 100 is counted in batches of 100 and the counts are summed. For a count across a
         whole project, `Root.count_root_forecast_daily_volumes({'project': ...})` returns the right
-        total, but the rows of its listing do not match it; read rows forecast by forecast.
+        total, and since 48.1 so do the rows of its listing (it is read once and checked there).
 
         https://docs.api.combocurve.com/api/head-forecast-daily-volumes
         """
@@ -1257,8 +1286,9 @@ class Forecasts(APIBase):
 
         Scope: this one forecast, named in the path. To read several forecasts, call this once per
         forecast (`get_forecasts` lists them), or call `Root.get_root_forecast_monthly_volumes` with a
-        `project` filter: ComboCurve's own project-scoped listing returns wrong rows (dev, 2026-11-21), so that
-        method reads the project one forecast at a time and checks the total against the project count.
+        `project` filter: before ComboCurve 48.1 its project-scoped listing returned wrong rows (dev, 2026-11-21),
+        so that method reads the project listing once and checks it against the project count (with a `well`
+        filter it reads one forecast at a time).
 
         `filters['well']` may be a list of well ids, sent as repeated `well` keys. The API accepts
         at most 100 per request, so a longer list is split into requests of 100 wells and the volumes
@@ -1319,7 +1349,7 @@ class Forecasts(APIBase):
         `X-Query-Count` header of a HEAD request (no documents are fetched). A `well` list
         longer than 100 is counted in batches of 100 and the counts are summed. For a count across a
         whole project, `Root.count_root_forecast_monthly_volumes({'project': ...})` returns the right
-        total, but the rows of its listing do not match it; read rows forecast by forecast.
+        total, and since 48.1 so do the rows of its listing (it is read once and checked there).
 
         https://docs.api.combocurve.com/api/head-forecast-monthly-volumes
         """
@@ -1399,7 +1429,7 @@ class Forecasts(APIBase):
         """
         records = self._records_from(data, 'well record')
         url = self.get_forecast_daily_volumes_url(project_id, forecast_id)
-        return cast('list[WriteResponse]', self._put_items(url, records))
+        return cast('list[WriteResponse]', self._put_items(url, records, PUT_VOLUMES_LIMIT))
 
     def put_forecast_monthly_volumes(
         self, project_id: str, forecast_id: str, data: Union[Item, ItemList]
@@ -1470,7 +1500,7 @@ class Forecasts(APIBase):
         """
         records = self._records_from(data, 'well record')
         url = self.get_forecast_monthly_volumes_url(project_id, forecast_id)
-        return cast('list[WriteResponse]', self._put_items(url, records))
+        return cast('list[WriteResponse]', self._put_items(url, records, PUT_VOLUMES_LIMIT))
 
     def post_forecast_segment_parameters(
         self, project_id: str, forecast_id: str, well_id: str, phase: str, series: str, data: ItemList
@@ -1511,18 +1541,14 @@ class Forecasts(APIBase):
                 "b": 123.45,
                 "targetDSwEffSec": 123.45,
                 "flatValue": 123.45,
-                "slope": 123.45,
-                "realizedDEffSw": 123.45,
-                "d": 123.45,
-                "dEff": 123.45,
-                "calculatedField": "string"
+                "slope": 123.45
             }
         ]
 
         Example response:
         {
             "status": "string",
-            "segmentCount": 123,
+            "segmentsCount": 123,
             "id": "5e272d38b78910dd2a1bd691"
         }
         """
@@ -1557,18 +1583,14 @@ class Forecasts(APIBase):
                 "b": 123.45,
                 "targetDSwEffSec": 123.45,
                 "flatValue": 123.45,
-                "slope": 123.45,
-                "realizedDEffSw": 123.45,
-                "d": 123.45,
-                "dEff": 123.45,
-                "calculatedField": "string"
+                "slope": 123.45
             }
         ]
 
         Example response:
         {
             "status": "string",
-            "segmentCount": 123,
+            "segmentsCount": 123,
             "id": "5e272d38b78910dd2a1bd691"
         }
         """
@@ -1612,6 +1634,8 @@ class Forecasts(APIBase):
         segments, ...}); see `put_forecast_segment_parameters` for the
         single-well variant.
 
+        Since release 48.1 forecast writes refuse facilities and proposed wells.
+
         The endpoint accepts at most 25 well x phase records per PUT, so `data`
         is chunked into groups of `chunksize` (default 25) and each chunk is sent
         as a separate request. A record is one well x phase (not one decline
@@ -1632,6 +1656,8 @@ class Forecasts(APIBase):
         on_progress: Optional[Callable[[BatchChunk], None]] = None,
     ) -> BatchWriteResult:
         """Upsert forecast parameters in parallel chunks, returning the 207 envelope.
+
+        Since release 48.1 forecast writes refuse facilities and proposed wells.
 
         Like `put_forecast_parameters`, but sends the (max 25 well x phase
         record) chunks concurrently and returns a `BatchWriteResult` instead of a

@@ -210,9 +210,10 @@ def test_by_type_methods_refuse_exactly_the_types_econ_models_json_gives_no_rout
     assert sent_by_method().type_refusal_mismatches == set()
 
 
-# Requests the audit sends that no collection route describes, reviewed: `iter_pages` is handed a bare url
-# (`/:p`), and the signed shapefile upload goes to a storage host, not the API.
-_SENT_OUTSIDE_THE_COLLECTION = frozenset({'iter_pages', 'put_shapefile_upload_file'})
+# Requests the audit sends that no collection route describes, reviewed: `iter_pages` and
+# `iter_pages_with_next_link` are handed a bare url (`/:p`), and the signed shapefile upload goes to a storage
+# host, not the API.
+_SENT_OUTSIDE_THE_COLLECTION = frozenset({'iter_pages', 'iter_pages_with_next_link', 'put_shapefile_upload_file'})
 
 
 def test_every_request_a_method_sends_is_a_collection_route() -> None:

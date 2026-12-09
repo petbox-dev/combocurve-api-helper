@@ -1,3 +1,4 @@
+from ._deprecation import warn_deprecated
 from .base import APIBase, Item
 
 # The async export routes live under /v2 (every other route in this package is /v1);
@@ -12,6 +13,7 @@ from .base import APIBase, Item
 # `failed` (the collection's description), so a wait sees that `failed` rather than timing out first.
 EXPORT_WAIT_TIMEOUT_SECONDS = 900.0
 EXPORT_POLL_SECONDS = 2.0
+EXPORT_WELLS_LIMIT = 25000  # wells per forecast-parameters or forecast-volumes export (release 48.1, 400 above)
 
 
 class Exports(APIBase):
@@ -74,12 +76,20 @@ class Exports(APIBase):
         `wells`); `options.wells` limits the export to those wells. A body with `fileType: "csv"` was
         accepted and still wrote a `parquet` file (live 2026-11-22).
 
+        Since release 48.1 `options.wells` holds at most 25,000 wells (a longer list answers 400); more is
+        refused with `ValueError` before any request.
+
         The trigger answers 202 with `{"jobId": ...}` only. At most 5 triggers per 60 seconds per export
         kind and tenant (the collection's description); a 429 is retried by the transport. A trigger that
         names a forecast or an econ run that is not in the project or scenario answers 404 at once, and
         no job is made (live 2026-11-22). No docs link: the collection names this operation with spaces, which
         no `/api/<slug>` link can carry.
         """
+        options = data.get('options')
+        if isinstance(options, dict):
+            wells = options.get('wells')
+            if isinstance(wells, (list, tuple)):
+                self._require_at_most(len(wells), EXPORT_WELLS_LIMIT, 'options.wells', 'wells')
         return self._post_v2_export('forecast-parameters', data)
 
     def get_export_forecast_parameters_by_job_id(self, job_id: str) -> Item:
@@ -90,6 +100,8 @@ class Exports(APIBase):
         file, valid for 24 hours: `X-Goog-Expires=86400`), `fileType`, `project`, `forecast` and `user`.
         A failed job, and a job id the server does not know, read as `status: "failed"` with HTTP 200;
         the `result` may carry an `error` message. Wait with `wait_for_export_forecast_parameters`.
+
+        Since release 48.1 a failed or expired export reads `failed` at once.
         """
         return self._get_v2_export('forecast-parameters', job_id)
 
@@ -105,6 +117,8 @@ class Exports(APIBase):
         file urls are in `result.fileUrls`), `failed` otherwise. Raises `TimeoutError` when it has not
         finished within `timeout_seconds`. An export of one well took about 60 to 80 seconds (live
         2026-11-22). Not an API route: it calls the job route repeatedly.
+
+        Since release 48.1 a failed or expired export reads `failed` at once.
         """
         return self._wait_for_v2_export('forecast-parameters', job_id, timeout_seconds, poll_seconds)
 
@@ -119,12 +133,18 @@ class Exports(APIBase):
         that is not in the forecast is accepted at the trigger; the job then reads `failed` within
         seconds, with no `error` message (live 2026-11-22).
 
+        Since release 48.1 `wells` holds at most 25,000 wells (a longer list answers 400); more is refused
+        with `ValueError` before any request.
+
         The trigger answers 202 with `{"jobId": ...}` only. At most 5 triggers per 60 seconds per export
         kind and tenant (the collection's description); a 429 is retried by the transport. A trigger that
         names a forecast or an econ run that is not in the project or scenario answers 404 at once, and
         no job is made (live 2026-11-22). No docs link: the collection names this operation with spaces, which
         no `/api/<slug>` link can carry.
         """
+        wells = data.get('wells')
+        if isinstance(wells, (list, tuple)):
+            self._require_at_most(len(wells), EXPORT_WELLS_LIMIT, 'wells', 'wells')
         return self._post_v2_export('forecast-volumes', data)
 
     def get_export_forecast_volumes_by_job_id(self, job_id: str) -> Item:
@@ -136,6 +156,8 @@ class Exports(APIBase):
         failed job, and a job id the server does not know, read as `status: "failed"` with HTTP 200; a
         failed forecast-volumes job's `result` held only `fileType`. Wait with
         `wait_for_export_forecast_volumes`.
+
+        Since release 48.1 a failed or expired export reads `failed` at once.
         """
         return self._get_v2_export('forecast-volumes', job_id)
 
@@ -151,6 +173,8 @@ class Exports(APIBase):
         file urls are in `result.fileUrls`), `failed` otherwise. Raises `TimeoutError` when it has not
         finished within `timeout_seconds`. An export of one well took about 60 to 80 seconds (live
         2026-11-22). Not an API route: it calls the job route repeatedly.
+
+        Since release 48.1 a failed or expired export reads `failed` at once.
         """
         return self._wait_for_v2_export('forecast-volumes', job_id, timeout_seconds, poll_seconds)
 
@@ -161,6 +185,8 @@ class Exports(APIBase):
         `data` takes `projectId`, `scenarioId`, `runId`, and optional `fileType` and `timeZone`; the
         export covers the whole run (the body has no well filter). One trigger answered a 500 that did
         not repeat on the next tries (live 2026-11-22); a POST is not sent again, so that 500 is raised.
+
+        Since release 48.1 an econ export for a run with no output parquet is rejected with a clear error.
 
         The trigger answers 202 with `{"jobId": ...}` only. At most 5 triggers per 60 seconds per export
         kind and tenant (the collection's description); a 429 is retried by the transport. A trigger that
@@ -180,6 +206,8 @@ class Exports(APIBase):
         file within 10 minutes `failed` (the collection's description). A job id the server does not know
         reads as `status: "failed"` with HTTP 200 and `result.error` `"Job <id> not found"`. Wait with
         `wait_for_export_econ_monthly`.
+
+        Since release 48.1 a failed or expired export reads `failed` at once.
         """
         return self._get_v2_export('econ-monthly', job_id)
 
@@ -196,6 +224,8 @@ class Exports(APIBase):
         within `timeout_seconds`; the default (900) outlasts the server's 10-minute limit, so a stuck
         export comes back `failed` rather than as a timeout. A small run took about 65 to 75 seconds
         (live 2026-11-22). Not an API route: it calls the job route repeatedly.
+
+        Since release 48.1 a failed or expired export reads `failed` at once.
         """
         return self._wait_for_v2_export('econ-monthly', job_id, timeout_seconds, poll_seconds)
 
@@ -205,6 +235,8 @@ class Exports(APIBase):
         for it with `wait_for_export_econ_one_liners`, or poll `get_export_econ_one_liners_by_job_id`.
         `data` takes `projectId`, `scenarioId`, `runId`, and optional `fileType` and `timeZone`; the
         export covers the whole run (the body has no well filter).
+
+        Since release 48.1 an econ export for a run with no output parquet is rejected with a clear error.
 
         The trigger answers 202 with `{"jobId": ...}` only. At most 5 triggers per 60 seconds per export
         kind and tenant (the collection's description); a 429 is retried by the transport. A trigger that
@@ -224,6 +256,8 @@ class Exports(APIBase):
         within 10 minutes `failed` (the collection's description). A job id the server does not know
         reads as `status: "failed"` with HTTP 200 and `result.error` `"Job <id> not found"`. Wait with
         `wait_for_export_econ_one_liners`.
+
+        Since release 48.1 a failed or expired export reads `failed` at once.
         """
         return self._get_v2_export('econ-one-liners', job_id)
 
@@ -240,11 +274,16 @@ class Exports(APIBase):
         within `timeout_seconds`; the default (900) outlasts the server's 10-minute limit, so a stuck
         export comes back `failed` rather than as a timeout. A small run took about 70 seconds (live
         2026-11-22). Not an API route: it calls the job route repeatedly.
+
+        Since release 48.1 a failed or expired export reads `failed` at once.
         """
         return self._wait_for_v2_export('econ-one-liners', job_id, timeout_seconds, poll_seconds)
 
     def post_export(self, data: Item) -> Item:
         """
+        Deprecated: ComboCurve stops the v1 exports route on 2027-01-04. Use `post_export_econ_monthly`,
+        `post_export_econ_one_liners`, `post_export_forecast_parameters` or `post_export_forecast_volumes`.
+
         Submits a v1 top-level export request (single-object body, e.g.
         {'exportType': ..., 'expirationHours': ...}); returns the export job.
 
@@ -265,4 +304,9 @@ class Exports(APIBase):
             ]
         }
         """
+        warn_deprecated(
+            'post_export uses the v1 exports route, which ComboCurve stops on 2027-01-04; use '
+            'post_export_econ_monthly, post_export_econ_one_liners, post_export_forecast_parameters '
+            'or post_export_forecast_volumes.'
+        )
         return self._send_for_item('post', self.get_exports_url(), data)

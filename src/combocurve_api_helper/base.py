@@ -4,6 +4,7 @@ import warnings
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Callable, ClassVar, Optional, Union
@@ -139,6 +140,19 @@ class WriteResponse(TypedDict):
     failedCount: int
     results: ItemList
     generalErrors: list[WriteError]
+
+
+@dataclass(frozen=True)
+class Page:
+    """One page of a GET list route, as `APIBase.iter_pages_with_next_link` yields it.
+
+    `items` is the parsed JSON list of the response (what `iter_pages` yields). `next_url` is the url the
+    next request would be sent to: the `rel="next"` url of the response's `Link` header, on the scheme and
+    host of the request (never the host the header names), or None when the server offered no next page.
+    """
+
+    items: ItemList
+    next_url: Optional[str]
 
 
 def _drop_params_already_in_url(url: str, params: Optional[QueryParams]) -> Optional[QueryParams]:
@@ -278,6 +292,18 @@ class APIBase:
         Generic method for dispatching GET requests for the given `url` yielding
         response of each page
         """
+        for response, _next_page_url in self._request_pages_with_next_url(method, url, params):
+            yield response
+
+    def _request_pages_with_next_url(
+        self, method: str, url: str, params: Optional[QueryParams] = None
+    ) -> Iterator[tuple[Response, Optional[str]]]:
+        """Yield each page's response with the url of the next page (None on the last page).
+
+        The one place the `Link` header is followed: the next url is `_next_page_url_on_request_origin` of the
+        response, and the next request is sent to it only when the caller reads the next pair. `params` go to
+        the first request only; the next url carries the query string.
+        """
         # keep fetching while there are more records to be returned
         while True:
             response = self._request_with_retry(method, url, params=params)
@@ -287,15 +313,13 @@ class APIBase:
                 print(f'\nException occured during request:\nURL: {url}\nParams: {params}\n')
                 raise e
 
-            yield response
-
             next_page_url: Optional[str] = _next_page_url_on_request_origin(response.headers, url)
+            yield response, next_page_url
+
             if next_page_url is None:
                 # no more pages to process
                 break
-            else:
-                url = next_page_url
-
+            url = next_page_url
             params = None
 
     def _request_items_pages_chunks(
@@ -310,9 +334,17 @@ class APIBase:
         Generic method for dispatching POST/PATCH/PUT requests for the given
         `url` yielding response of each page. Every DELETE helper sends through here, so a delete url built
         from a blank id is refused here (`_refuse_delete_of_a_blank_id`), before the first request.
+
+        An empty `data` with a `chunksize` raises `ValueError` before any request. A `data` longer than
+        `chunksize` goes as several requests in order, one response each; if a later request fails, the earlier
+        ones stay applied and their responses are lost with the raised error, so a caller that must know what was
+        applied reads it back.
         """
         if method.lower() == 'delete':
             self._refuse_delete_of_a_blank_id(url)
+        if chunksize is not None and not data:
+            # A cap with no records would send nothing and return no envelope, as if the write had happened.
+            raise ValueError('data must hold at least one record')
         if chunksize is None:
             chunksize = len(data)
 
@@ -453,8 +485,8 @@ class APIBase:
 
         return int(count)
 
-    def _send_for_item(self, method: str, url: str, body: Optional[Item] = None) -> Item:
-        """Send one request with a single-object JSON body (or none) and return the single-object response.
+    def _send_for_item(self, method: str, url: str, body: Optional[Union[Item, Sequence[str]]] = None) -> Item:
+        """Send one request with a single-object (or id-list) JSON body, or none, and return the single-object response.
 
         For the routes whose body and answer are one object, not the list that `_post_items` and the
         other list helpers chunk and page: one `_request_with_retry` call, `raise_for_status`, then the
@@ -542,9 +574,47 @@ class APIBase:
 
         `params` goes to `requests` apart from the query string of `url`. A key in both is sent once:
         the url wins (see `_drop_params_already_in_url`).
+
+        To learn whether the server offered a next page without requesting it, use
+        `iter_pages_with_next_link`, which yields the same pages with their next url.
         """
-        for response in self._request_items_pages('get', url, params):
-            yield self._extract_json(response)
+        for page in self.iter_pages_with_next_link(url, params):
+            yield page.items
+
+    def iter_pages_with_next_link(self, url: str, params: Optional[QueryParams] = None) -> Iterator[Page]:
+        """
+        Yield one page of a GET list route at a time as a `Page`: `items`, the parsed JSON list of the
+        response (what `iter_pages` yields), and `next_url`, the url the next request would be sent to,
+        or None when the response carried no `Link` header with `rel="next"`.
+
+        A caller that reads one page can tell whether the server offered a next page without sending
+        the next request: the next request is sent only when the next page is read. `next_url` is the
+        `Link` url's path and query on the scheme and host of the request, never the host the header
+        names (the OAuth backend names its internal host, which answers 401), so it is the url this
+        iterator requests next. A `Page` whose `next_url` is None is the last one.
+
+        Everything else is `iter_pages`: lazy, ComboCurve's order (unsorted), the same retries and
+        timeouts, `params` sent with the first request only (a key also in the url's query is sent
+        once: the url wins), and `requests.HTTPError` raised on an HTTP error status. Pass the `url`
+        from a public `get_*_url` builder and a `take` page size; `iter_pages` lists the route
+        maximums.
+
+        Example:
+            page = next(api.iter_pages_with_next_link(api.get_projects_url(), {'take': 2}))
+
+        Example response (`page`):
+            Page(
+                items=[
+                    {"createdAt": "2020-01-01", "id": "5e272d38b78910dd2a1bd691", "name": "Example",
+                     "updatedAt": "2020-01-01"},
+                    {"createdAt": "2020-01-02", "id": "5e272d38b78910dd2a1bd692", "name": "Example 2",
+                     "updatedAt": "2020-01-02"}
+                ],
+                next_url="https://api.combocurve.com/v1/projects?take=2&skip=2"
+            )
+        """
+        for response, next_page_url in self._request_pages_with_next_url('get', url, params):
+            yield Page(items=self._extract_json(response), next_url=next_page_url)
 
     def _get_items(self, url: str, params: Optional[QueryParams] = None) -> ItemList:
         """
@@ -817,12 +887,10 @@ class APIBase:
 
         `,` is deliberately left LITERAL via `safe`, and `quote` is used instead of the
         `urlencode` default `quote_plus` so a space encodes as `%20` rather than `+`.
-        `econ_runs` comma-joins its `columns` filter, and `scenarios.delete_scenario_qualifiers`
-        forwards `econNames`/`qualifierNames` as strings the caller has already comma-joined.
-        Those comma-separated wire formats were verified live against the API in their
-        unencoded form, so encoding the separator would break a request known to work,
-        for no benefit: `,` is a legal unencoded query character (RFC 3986 sub-delim). Not
-        every route takes a comma list: the econ-model assignment DELETE (`_econ_model_base`)
+        `econ_runs` comma-joins its `columns` filter. That comma-separated wire format was
+        verified live against the API in its unencoded form, so encoding the separator would
+        break a request known to work, for no benefit: `,` is a legal unencoded query character
+        (RFC 3986 sub-delim). Not every route takes a comma list: the econ-model assignment DELETE (`_econ_model_base`)
         answers a comma-joined `wells` of two or more ids with 400 (verified live 2026-11-21),
         so it sends one repeated `wells` key per id (the sequence rule below). Do
         NOT add `+` to `safe` to match -- a literal `+` is decoded as a space under

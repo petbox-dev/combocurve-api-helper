@@ -5,6 +5,7 @@ from requests.structures import CaseInsensitiveDict
 from .base import LIST_SORT_ORDER, APIBase, Item, ItemList, WriteResponse
 
 GET_LIMIT = 200
+POST_LIMIT = 200  # records per POST (C# SDK docs, read 2026-12-08)
 
 
 class Projects(APIBase):
@@ -69,6 +70,8 @@ class Projects(APIBase):
         """
         Creates a new project.
 
+        A `data` of more than 200 projects is sent in requests of 200, one envelope per request.
+
         https://docs.api.combocurve.com/api/post-projects
 
         Example request:
@@ -107,7 +110,7 @@ class Projects(APIBase):
         }
         """
         url = self.get_projects_url()
-        projects = cast('list[WriteResponse]', self._post_items(url, data))
+        projects = cast('list[WriteResponse]', self._post_items(url, data, POST_LIMIT))
 
         return projects
 

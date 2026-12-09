@@ -14,19 +14,24 @@ This repo is public: no confidential project, model, well or fund names in any d
 
 | Item | Opened | Severity | Summary |
 |---|---|---|---|
-| [project-scoped-root-volumes-repeat-and-drop-rows](open/project-scoped-root-volumes-repeat-and-drop-rows.md) | 2026-11-20 | medium | Server defect: project-scoped root volume listing returns wrong rows above 200 rows; the helper now reads per forecast (verified on dev); open until ComboCurve fixes the route (reported 2026-11-22) |
 | [decisions-pending-from-the-route-and-todo-pass](open/decisions-pending-from-the-route-and-todo-pass.md) | 2026-11-21 | medium | Recommendations carried out and both ComboCurve requests sent; still open: time the `_get_items_iterator` deprecation |
 | [batched-write-results-can-read-clean-or-be-lost](open/batched-write-results-can-read-clean-or-be-lost.md) | 2026-11-22 | medium | A non-envelope 2xx chunk reads as ok; a non-`RequestException` in a worker drops every chunk's result after writes went through |
 | [type-curve-v1-wrappers-outlive-the-v1-api](open/type-curve-v1-wrappers-outlive-the-v1-api.md) | 2026-11-05 | low | `type_curves_v1_compatibility.py` stays until at least 2027-01-31; the file lists the removal steps |
-| [write-and-filter-inputs-are-checked-at-some-sites-only](open/write-and-filter-inputs-are-checked-at-some-sites-only.md) | 2026-11-22 | low | Empty `data` refused at ~16 write sites, not ~55 others; whitespace id passes `_require_any_filter` |
+| [write-and-filter-inputs-are-checked-at-some-sites-only](open/write-and-filter-inputs-are-checked-at-some-sites-only.md) | 2026-11-22 | low | Blank filter drops instead of refusing, so `delete_project_wells(chosen_id='', data_source='X')` deletes on `dataSource` alone; empty `data` refused at only some uncapped sites; whitespace id passes `_require_any_filter` |
+| [chunked-writes-lose-earlier-envelopes-when-a-later-request-fails](open/chunked-writes-lose-earlier-envelopes-when-a-later-request-fails.md) | 2026-12-08 | low | A split write that fails at request k leaves requests 1 to k-1 applied and their envelopes lost with the exception |
 | [get-well-filters-on-some-routes-are-unverified](open/get-well-filters-on-some-routes-are-unverified.md) | 2026-11-22 | low | Repeated-key form and 100 cap unverified on four GET routes' `well`/`wells` filters |
 | [polling-and-connections-are-not-reused-or-backed-off](open/polling-and-connections-are-not-reused-or-backed-off.md) | 2026-11-22 | low | Fixed 2 s polls, sequential batch reads, no `Session`; script imports test modules |
-| [write-record-limits-are-unknown-for-most-routes](open/write-record-limits-are-unknown-for-most-routes.md) | 2026-11-22 | low | ~60 write sites send all records in one request; per-route caps unknown (comments: 200) |
+| [write-record-limits-are-unknown-for-most-routes](open/write-record-limits-are-unknown-for-most-routes.md) | 2026-11-22 | low | about 30 write sites still send all records in one request (production, single-object wells calls, inventory qualifiers); caps stated by 48.1 and the C# SDK docs are applied |
+| [request-and-response-bodies-have-no-types](open/request-and-response-bodies-have-no-types.md) | 2026-12-08 | low | Generate TypedDicts from the OpenAPI spec under the methods; the published spec lags the collection by 219 operations |
+| [sdk-documented-parameters-the-helper-cannot-pass](open/sdk-documented-parameters-the-helper-cannot-pass.md) | 2026-12-08 | low | C# SDK documents parameters and page sizes the helper does not expose (incrementalIndex, monthly-export filters, list deletes, expirationHours) |
+| [openapi-spec-and-helper-drift-is-not-checked](open/openapi-spec-and-helper-drift-is-not-checked.md) | 2026-12-08 | low | No check of query names, body schemas, required fields, success statuses or limits against the spec |
+| [inventory-routes-are-unverified-live](open/inventory-routes-are-unverified-live.md) | 2026-12-08 | low | 48.1 inventory routes: dev answers 404; production lists and counts answer 200 but hold no data; by-id reads and writes unchecked |
 
 ## Done
 
 | Item | Closed | Settled by |
 |---|---|---|
+| [project-scoped-root-volumes-repeat-and-drop-rows](closed/project-scoped-root-volumes-repeat-and-drop-rows.md) | 2026-12-08 | Fixed by ComboCurve 48.1 (exact on dev up to 29,333 rows); one checked project listing; `project` + `well` stays per forecast |
 | [production-comment-routes-are-unverified-live](closed/production-comment-routes-are-unverified-live.md) | 2026-11-22 | Enabled on dev; all routes verified live; writes batched at 200; delete by well needs both exact dates |
 | [forecast-segment-parameter-slope-on-write-is-unverified](closed/forecast-segment-parameter-slope-on-write-is-unverified.md) | 2026-11-22 | `slope` on write is the value per day; `slopeValue` refused; qEnd checked |
 | [shapefile-paths-not-verified-live](closed/shapefile-paths-not-verified-live.md) | 2026-11-22 | All four paths verified live; company create without `scope` refused locally |

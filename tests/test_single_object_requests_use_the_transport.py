@@ -88,6 +88,7 @@ def _install(monkeypatch: MonkeyPatch) -> RecordingTransport:
     return transport
 
 
+@pytest.mark.filterwarnings('ignore:post_export uses the v1 exports route:DeprecationWarning')
 @pytest.mark.parametrize('method_name', sorted(SINGLE_OBJECT_CALLS))
 def test_single_object_call_goes_through_the_transport(monkeypatch: MonkeyPatch, method_name: str) -> None:
     transport = _install(monkeypatch)

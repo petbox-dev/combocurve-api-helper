@@ -93,8 +93,8 @@ def test_unscoped_volume_request_is_refused(
 
 
 def test_forecast_scope_is_accepted(monkeypatch: MonkeyPatch) -> None:
-    """A `forecast` scope is one listing as sent. (A `project` scope is read per forecast:
-    `tests/test_root_volumes_per_forecast.py`.)"""
+    """A `forecast` scope is one listing as sent. (A `project` scope is one checked listing, and `project` with
+    `well` is read per forecast: `tests/test_root_volumes_per_forecast.py`.)"""
     api = make_offline_api()
     calls = _capture_requests(monkeypatch)
 

@@ -1,7 +1,7 @@
 {
   "collection": "https://docs.api.combocurve.com/downloads/combocurve-api.postman_collection.json",
   "counts": {
-    "wrapped": 484,
+    "wrapped": 528,
     "gap": 0,
     "retired": 17,
     "not-via-method": 1
@@ -2752,6 +2752,326 @@
       "method": "get_project_formations_job"
     },
     {
+      "verb": "GET",
+      "path": "/v1/projects/:p/inventory/plans",
+      "name": "get-project-inventory-plans",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "get_project_inventory_plans"
+    },
+    {
+      "verb": "HEAD",
+      "path": "/v1/projects/:p/inventory/plans",
+      "name": "head-project-inventory-plans",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "count_project_inventory_plans"
+    },
+    {
+      "verb": "PATCH",
+      "path": "/v1/projects/:p/inventory/plans",
+      "name": "patch-project-inventory-plans",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "patch_project_inventory_plans"
+    },
+    {
+      "verb": "POST",
+      "path": "/v1/projects/:p/inventory/plans",
+      "name": "post-project-inventory-plans",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "post_project_inventory_plans"
+    },
+    {
+      "verb": "PUT",
+      "path": "/v1/projects/:p/inventory/plans",
+      "name": "put-project-inventory-plans",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "put_project_inventory_plans"
+    },
+    {
+      "verb": "DELETE",
+      "path": "/v1/projects/:p/inventory/plans/:p",
+      "name": "delete-project-inventory-plan-by-id",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "delete_project_inventory_plan_by_id"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/inventory/plans/:p",
+      "name": "get-project-inventory-plan-by-id",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "get_project_inventory_plan_by_id"
+    },
+    {
+      "verb": "PATCH",
+      "path": "/v1/projects/:p/inventory/plans/:p",
+      "name": "patch-project-inventory-plan-by-id",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "patch_project_inventory_plan_by_id"
+    },
+    {
+      "verb": "POST",
+      "path": "/v1/projects/:p/inventory/plans/:p/promote-wells",
+      "name": "post-project-inventory-plan-promote-wells",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "post_project_inventory_plan_promote_wells"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/inventory/plans/:p/promote-wells/:p",
+      "name": "get-project-inventory-plan-promote-wells-job",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "get_project_inventory_plan_promote_wells_job"
+    },
+    {
+      "verb": "DELETE",
+      "path": "/v1/projects/:p/inventory/proposed-wells",
+      "name": "delete-project-inventory-proposed-wells",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "delete_project_proposed_wells"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/inventory/proposed-wells",
+      "name": "get-project-inventory-proposed-wells",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "get_project_proposed_wells"
+    },
+    {
+      "verb": "HEAD",
+      "path": "/v1/projects/:p/inventory/proposed-wells",
+      "name": "head-project-inventory-proposed-wells",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "count_project_proposed_wells"
+    },
+    {
+      "verb": "PATCH",
+      "path": "/v1/projects/:p/inventory/proposed-wells",
+      "name": "patch-project-inventory-proposed-wells",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "patch_project_proposed_wells"
+    },
+    {
+      "verb": "POST",
+      "path": "/v1/projects/:p/inventory/proposed-wells",
+      "name": "post-project-inventory-proposed-wells",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "post_project_proposed_wells"
+    },
+    {
+      "verb": "PUT",
+      "path": "/v1/projects/:p/inventory/proposed-wells",
+      "name": "put-project-inventory-proposed-wells",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "put_project_proposed_wells"
+    },
+    {
+      "verb": "DELETE",
+      "path": "/v1/projects/:p/inventory/proposed-wells/:p",
+      "name": "delete-project-inventory-proposed-well-by-id",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "delete_project_proposed_well_by_id"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/inventory/proposed-wells/:p",
+      "name": "get-project-inventory-proposed-well-by-id",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "get_project_proposed_well_by_id"
+    },
+    {
+      "verb": "PATCH",
+      "path": "/v1/projects/:p/inventory/proposed-wells/:p",
+      "name": "patch-project-inventory-proposed-well-by-id",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "patch_project_proposed_well_by_id"
+    },
+    {
+      "verb": "PUT",
+      "path": "/v1/projects/:p/inventory/proposed-wells/:p",
+      "name": "put-project-inventory-proposed-well-by-id",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "put_project_proposed_well_by_id"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/inventory/scenarios",
+      "name": "get-project-inventory-scenarios",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "get_inventory_scenarios"
+    },
+    {
+      "verb": "HEAD",
+      "path": "/v1/projects/:p/inventory/scenarios",
+      "name": "head-project-inventory-scenarios",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "count_inventory_scenarios"
+    },
+    {
+      "verb": "POST",
+      "path": "/v1/projects/:p/inventory/scenarios",
+      "name": "post-project-inventory-scenarios",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "post_inventory_scenarios"
+    },
+    {
+      "verb": "DELETE",
+      "path": "/v1/projects/:p/inventory/scenarios/:p",
+      "name": "delete-project-inventory-scenario-by-id",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "delete_inventory_scenario_by_id"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/inventory/scenarios/:p",
+      "name": "get-project-inventory-scenario-by-id",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "get_inventory_scenario_by_id"
+    },
+    {
+      "verb": "DELETE",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/assignments/econ-models",
+      "name": "delete-inventory-scenario-econ-model-assignments",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "delete_inventory_scenario_econ_model_assignments"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/assignments/econ-models",
+      "name": "get-inventory-scenario-econ-model-assignments",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "get_inventory_scenario_econ_model_assignments"
+    },
+    {
+      "verb": "PUT",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/assignments/econ-models",
+      "name": "put-inventory-scenario-econ-model-assignments",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "put_inventory_scenario_econ_model_assignments"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/assignments/lookup-tables",
+      "name": "get-inventory-scenario-lookup-tables-assignments",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "get_inventory_scenario_lookup_table_assignments"
+    },
+    {
+      "verb": "PUT",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/assignments/lookup-tables",
+      "name": "put-inventory-scenario-lookup-tables-assignments",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "put_inventory_scenario_lookup_table_assignments"
+    },
+    {
+      "verb": "DELETE",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/assignments/lookup-tables/:p",
+      "name": "delete-inventory-scenario-lookup-tables-assignments",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "delete_inventory_scenario_lookup_table_assignment_by_id"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/assignments/lookup-tables/:p",
+      "name": "get-inventory-scenario-lookup-tables-assignments-by-id",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "get_inventory_scenario_lookup_table_assignment_by_id"
+    },
+    {
+      "verb": "DELETE",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/assignments/models",
+      "name": "delete-inventory-scenario-model-assignments",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "delete_inventory_scenario_model_assignments"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/assignments/models",
+      "name": "get-inventory-scenario-model-assignments",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "get_inventory_scenario_model_assignments"
+    },
+    {
+      "verb": "PUT",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/assignments/models",
+      "name": "put-inventory-scenario-model-assignments",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "put_inventory_scenario_model_assignments"
+    },
+    {
+      "verb": "POST",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/plans",
+      "name": "post-project-inventory-scenario-plans",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "post_inventory_scenario_plans"
+    },
+    {
+      "verb": "DELETE",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/qualifiers",
+      "name": "delete-inventory-scenario-qualifiers",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "delete_inventory_scenario_qualifiers"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/qualifiers",
+      "name": "get-inventory-scenario-qualifiers",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "get_inventory_scenario_qualifiers"
+    },
+    {
+      "verb": "POST",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/qualifiers",
+      "name": "post-inventory-scenario-qualifiers",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "post_inventory_scenario_qualifiers"
+    },
+    {
+      "verb": "PUT",
+      "path": "/v1/projects/:p/inventory/scenarios/:p/qualifiers",
+      "name": "put-inventory-scenario-qualifiers",
+      "area": "inventory",
+      "status": "wrapped",
+      "method": "put_inventory_scenario_qualifiers"
+    },
+    {
       "verb": "DELETE",
       "path": "/v1/projects/:p/monthly-productions",
       "name": "delete-project-monthly-productions",
@@ -3472,6 +3792,22 @@
       "note": "ComboCurve retired the v1 type-curve routes on 2026-11-07; the compatibility wrappers call v2"
     },
     {
+      "verb": "POST",
+      "path": "/v1/projects/:p/well-calcs/run",
+      "name": "post-project-well-calcs-run",
+      "area": "well-calcs",
+      "status": "wrapped",
+      "method": "post_project_well_calcs_run"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/well-calcs/run/:p",
+      "name": "get-project-well-calcs-run-status",
+      "area": "well-calcs",
+      "status": "wrapped",
+      "method": "get_project_well_calcs_run_status"
+    },
+    {
       "verb": "DELETE",
       "path": "/v1/projects/:p/wells",
       "name": "delete-project-wells",
@@ -3662,6 +3998,22 @@
       "area": "users",
       "status": "wrapped",
       "method": "get_users_roles"
+    },
+    {
+      "verb": "POST",
+      "path": "/v1/well-calcs/run",
+      "name": "post-well-calcs-run",
+      "area": "well-calcs",
+      "status": "wrapped",
+      "method": "post_well_calcs_run"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/well-calcs/run/:p",
+      "name": "get-well-calcs-run-status",
+      "area": "well-calcs",
+      "status": "wrapped",
+      "method": "get_well_calcs_run_status"
     },
     {
       "verb": "GET",

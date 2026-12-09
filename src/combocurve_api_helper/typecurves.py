@@ -407,6 +407,9 @@ class TypeCurves(APIBase):
         `slope` as the sign: pass the body through `type_curve_conversions.fits_for_put` before
         writing it back.
 
+        Since release 48.1 each phase returns only the curve its `fitType` names, and `swDate` is left out when there
+        is no switch (it used to read 1900-01-01). `fits_for_put` is still required before writing the body back.
+
         https://docs.api.combocurve.com/api/get-v2-type-curve-fits
 
         The example is large; see it on the docs page linked above.
@@ -419,6 +422,9 @@ class TypeCurves(APIBase):
         out of `data` is DELETED (live 2026-11-05). `regressionType` is rejected on a phase. A GET
         body is not safe verbatim: use `type_curve_conversions.fits_for_put` first, or a `linear`
         segment is stored with a different `qEnd`. The body is sent unchanged.
+
+        Since release 48.1 segments before the peak can be written, and the type curve's `updatedAt` moves
+        when fits are written.
 
         https://docs.api.combocurve.com/api/put-v2-type-curve-fits
 
@@ -445,6 +451,9 @@ class TypeCurves(APIBase):
         body is not accepted verbatim (`1_to_1` coefficients, `xAxis` with `customBasisKey`): use
         `type_curve_conversions.normalization_for_put` first. Does not recompute per-well
         multipliers. The body is sent unchanged.
+
+        Since release 48.1 normalization written through the API follows the app's rules, saving it clears
+        the old per-well multipliers, and the type curve's `updatedAt` moves.
 
         https://docs.api.combocurve.com/api/put-v2-type-curve-normalization
 
@@ -625,6 +634,8 @@ class TypeCurves(APIBase):
         Creates one type-curve lookup table and returns it as stored. `caseInsensitiveMatching`
         defaults to `true` when left out (live 2026-11-05).
 
+        Since release 48.1 a lookup table with a missing or inapplicable normalization preset is rejected.
+
         https://docs.api.combocurve.com/api/post-v2-type-curve-lookup-table
 
         Example data:
@@ -703,6 +714,8 @@ class TypeCurves(APIBase):
         Creates type-curve lookup tables, at most 500 per request. Create only: a used name is a
         per-record 409.
 
+        Since release 48.1 a lookup table with a missing or inapplicable normalization preset is rejected.
+
         https://docs.api.combocurve.com/api/post-v2-type-curve-lookup-tables-batch
 
         Example data:
@@ -773,6 +786,8 @@ class TypeCurves(APIBase):
         Creates or replaces type-curve lookup tables matched by name, at most 500 per request; a
         replaced table keeps its id.
 
+        Since release 48.1 a lookup table with a missing or inapplicable normalization preset is rejected.
+
         https://docs.api.combocurve.com/api/put-v2-type-curve-lookup-tables-batch
 
         Example data:
@@ -842,6 +857,8 @@ class TypeCurves(APIBase):
         """
         Replaces one type-curve lookup table (name, settings, rules) and returns it as stored. Never
         creates. A rule field left out is gone.
+
+        Since release 48.1 a lookup table with a missing or inapplicable normalization preset is rejected.
 
         https://docs.api.combocurve.com/api/put-v2-type-curve-lookup-table-by-id
 

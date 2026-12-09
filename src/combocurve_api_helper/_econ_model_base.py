@@ -6,6 +6,9 @@ from requests import Response
 from .base import LIST_SORT_ORDER, WELL_FILTER_LIMIT, APIBase, Item, ItemList, QueryFilters, WriteResponse
 
 GET_LIMIT = 200
+POST_LIMIT = 500  # econ-model records per POST (C# SDK docs, read 2026-12-08)
+PUT_LIMIT = 500  # econ-model records per PUT (C# SDK docs, read 2026-12-08)
+ASSIGNMENT_WRITE_LIMIT = 500  # assignment records per POST/PUT (C# SDK docs, read 2026-12-08)
 
 
 class _EconModelMethodsBase(APIBase):
@@ -192,17 +195,21 @@ class _EconModelMethodsBase(APIBase):
         """
         Creates econ models of a specific type. Allows `econModelType` passed as
         a parameter rather than calling a different function for each model type.
+
+        A `data` of more than 500 econ models is sent in requests of 500, one envelope per request.
         """
         url = self.get_econ_models_by_type_url(project_id, econ_model_type)
-        return cast('list[WriteResponse]', self._post_items(url, data))
+        return cast('list[WriteResponse]', self._post_items(url, data, POST_LIMIT))
 
     def put_econ_models_by_type(self, project_id: str, econ_model_type: str, data: ItemList) -> list[WriteResponse]:
         """
         Upserts econ models of a specific type. Allows `econModelType` passed as
         a parameter rather than calling a different function for each model type.
+
+        A `data` of more than 500 econ models is sent in requests of 500, one envelope per request.
         """
         url = self.get_econ_models_by_type_url(project_id, econ_model_type)
-        return cast('list[WriteResponse]', self._put_items(url, data))
+        return cast('list[WriteResponse]', self._put_items(url, data, PUT_LIMIT))
 
     def delete_econ_model_by_type_by_id(self, project_id: str, econ_model_type: str, model_id: str) -> list[Response]:
         """
@@ -263,14 +270,28 @@ class _EconModelMethodsBase(APIBase):
     def post_econ_model_assignments_by_type_by_id(
         self, project_id: str, econ_model_type: str, model_id: str, data: ItemList
     ) -> list[WriteResponse]:
-        """Create assignments for a specific econ model (by type + id)."""
+        """
+        Create assignments for a specific econ model (by type + id).
+
+        A `data` of more than 500 records is refused with `ValueError` before any request, not split: a
+        split write can leave its earlier requests applied when a later one fails.
+        """
+        self._require_records(data, 'assignment record')
+        self._require_at_most(len(data), ASSIGNMENT_WRITE_LIMIT, 'data', 'records')
         url = self.get_econ_model_assignments_by_type_by_id_url(project_id, econ_model_type, model_id)
         return cast('list[WriteResponse]', self._post_items(url, data))
 
     def put_econ_model_assignments_by_type_by_id(
         self, project_id: str, econ_model_type: str, model_id: str, data: ItemList
     ) -> list[WriteResponse]:
-        """Upsert assignments for a specific econ model (by type + id)."""
+        """
+        Upsert assignments for a specific econ model (by type + id).
+
+        A `data` of more than 500 records is refused with `ValueError` before any request, not split: a
+        split write can leave its earlier requests applied when a later one fails.
+        """
+        self._require_records(data, 'assignment record')
+        self._require_at_most(len(data), ASSIGNMENT_WRITE_LIMIT, 'data', 'records')
         url = self.get_econ_model_assignments_by_type_by_id_url(project_id, econ_model_type, model_id)
         return cast('list[WriteResponse]', self._put_items(url, data))
 

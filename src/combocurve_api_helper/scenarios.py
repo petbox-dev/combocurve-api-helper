@@ -4,10 +4,17 @@ from typing import Optional, Union, cast
 
 from requests.structures import CaseInsensitiveDict
 
+from ._assignment_requests import MAX_ASSIGNMENT_WELL_IDS as MAX_ASSIGNMENT_WELL_IDS  # importable public name
+from ._assignment_requests import (
+    _lookup_table_unassign_filters,
+    _qualifier_delete_filters,
+    _require_assignment_delete,
+    _require_assignment_put,
+)
 from .base import LIST_SORT_ORDER, WELL_FILTER_LIMIT, APIBase, Item, ItemList, QueryFilters, WriteResponse
 
 GET_LIMIT = 200
-GET_LIMIT_MODEL_ASSIGNMENTS = 500  # the documented maximum of `take` on the model-assignments route
+GET_LIMIT_MODEL_ASSIGNMENTS = 500  # the documented maximum of `take` on the model and econ-model assignment grids
 GET_LIMIT_WELL_INCREMENTALS = 500  # the documented maximum of `take` on the well-incrementals route
 MAX_LOOKUP_TABLE_UNASSIGN_WELLS = 500  # the documented maximum body length of the lookup-table unassign route
 MAX_LOOKUP_TABLE_ASSIGNMENT_RECORDS = 500  # the documented maximum body length of the lookup-table assignment PUT
@@ -15,52 +22,17 @@ MAX_LOOKUP_TABLE_ASSIGNMENT_RECORDS = 500  # the documented maximum body length 
 MAX_ECON_MODEL_ASSIGNMENT_RECORDS = 500
 # The documented maximum body length of the model-assignment PUT and DELETE.
 MAX_MODEL_ASSIGNMENT_RECORDS = 500
-# The documented maximum number of `wellIds` across one assignment PUT request (econ-model and model).
-MAX_ASSIGNMENT_WELL_IDS = 25_000
-
-
-def _count_well_ids(data: ItemList) -> int:
-    """The number of `wellIds` across the records of `data`. A `wellIds` counts when it is a sequence of ids (a
-    list or a tuple, as `_require_assignment_wells` accepts); a record without one, or with a bare `str`,
-    counts 0."""
-    count = 0
-    for record in data:
-        well_ids = record.get('wellIds')
-        if isinstance(well_ids, Sequence) and not isinstance(well_ids, str):
-            count += len(well_ids)
-    return count
-
-
-def _require_assignment_wells(data: ItemList) -> None:
-    """
-    Refuse an assignment record that names no well: one without `allWells: true` whose `wellIds`
-    is absent, empty, a bare `str`, or holds an empty id (an unresolved lookup). Checked for every
-    record before any request.
-    """
-    for index, record in enumerate(data):
-        if record.get('allWells') is True:
-            continue
-        well_ids = record.get('wellIds')
-        if not isinstance(well_ids, Sequence):
-            raise ValueError(f'data[{index}] must have allWells: true or a non-empty wellIds')
-        APIBase._require_id_sequence(cast('Sequence[str]', well_ids), f'data[{index}].wellIds')
-
-
-def _require_assignment_put(data: ItemList, max_records: int) -> None:
-    """The local checks of an assignment PUT, before any request: at least one record, at most
-    `max_records` records, and at most `MAX_ASSIGNMENT_WELL_IDS` `wellIds` across them."""
-    APIBase._require_records(data, 'assignment record')
-    APIBase._require_at_most(len(data), max_records, 'data', 'records')
-    APIBase._require_at_most(_count_well_ids(data), MAX_ASSIGNMENT_WELL_IDS, 'data', 'wellIds')
-
-
-def _require_assignment_delete(data: ItemList, max_records: int) -> None:
-    """The local checks of an assignment DELETE, before any request: at least one record, at most
-    `max_records` records, and every record names its wells (`_require_assignment_wells`): an empty
-    selection would widen the delete."""
-    APIBase._require_records(data, 'assignment record')
-    APIBase._require_at_most(len(data), max_records, 'data', 'records')
-    _require_assignment_wells(data)
+# Release 48.1 caps (a longer request is a 400). The two upserts are split into requests of this size: each
+# record is written or refused alone, and sending a record again upserts it again.
+MAX_SAVED_COMBO_RECORDS = 500  # saved combos per POST / PUT
+MAX_QUALIFIER_RECORDS = 340  # qualifiers per POST / PUT
+MAX_QUALIFIER_DELETE_NAMES = 20  # `qualifierNames` per qualifier DELETE (documented before 48.1, enforced since)
+# Per-request caps stated in ComboCurve's C# SDK docs (read 2026-12-08). Each record is written or refused
+# alone, and adding a well to a scenario again changes nothing, so these writes are split into requests.
+MAX_SCENARIO_RECORDS = 20  # scenarios per POST / PUT
+MAX_SCENARIO_LOOKUP_TABLE_RECORDS = 500  # scenario lookup tables per POST / PUT
+MAX_SCENARIO_WELL_IDS = 25_000  # well ids per scenario-wells POST / PUT
+MAX_COMBO_DELETE_IDS = 100  # `comboIds` per saved-combo DELETE (refused above, not split)
 
 
 def _well_ids_for_scenario_wells_body(data: Union[Sequence[str], ItemList]) -> ItemList:
@@ -120,17 +92,16 @@ class Scenarios(APIBase):
         project_id: str,
         scenario_id: str,
         econ_name: Optional[str] = None,
-        filters: Optional[dict[str, str]] = None,
+        filters: Optional[QueryFilters] = None,
     ) -> str:
         """
         Returns the API url for qualifiers for a specific project id,
-        scenario id, and optionally, econ name.
+        scenario id, and optionally, econ name. A sequence value in `filters` repeats its key.
         """
         base_url = self.get_scenario_by_id_url(project_id, scenario_id)
         url = f'{base_url}/qualifiers'
 
-        if filters is None:
-            filters = {}
+        filters = dict(filters or {})
 
         if econ_name is not None:
             for model in self.ECON_MODELS:
@@ -254,23 +225,27 @@ class Scenarios(APIBase):
 
     def post_scenarios(self, project_id: str, data: ItemList) -> list[WriteResponse]:
         """
-        Creates scenarios for a specific project id.
+        Creates scenarios for a specific project id. The route takes at most 20 scenarios per request
+        (C# SDK docs), so a longer `data` is sent in requests of 20, one envelope per request.
 
         https://docs.api.combocurve.com/api/post-project-scenarios
         """
         url = self.get_scenarios_url(project_id)
-        scenarios = cast('list[WriteResponse]', self._post_items(url, data))
+        scenarios = cast('list[WriteResponse]', self._post_items(url, data, chunksize=MAX_SCENARIO_RECORDS))
 
         return scenarios
 
     def put_scenarios(self, project_id: str, data: ItemList) -> list[WriteResponse]:
         """
-        Upserts scenarios for a specific project id.
+        Upserts scenarios for a specific project id. Sent in requests of at most 20 scenarios (C# SDK
+        docs), one envelope per request. Since ComboCurve 48.1 a rename changes only the scenario's
+        name, within the project: it no longer drops the scenario's wells or takes over a scenario of
+        another project.
 
         https://docs.api.combocurve.com/api/put-project-scenarios
         """
         url = self.get_scenarios_url(project_id)
-        scenarios = cast('list[WriteResponse]', self._put_items(url, data))
+        scenarios = cast('list[WriteResponse]', self._put_items(url, data, chunksize=MAX_SCENARIO_RECORDS))
 
         return scenarios
 
@@ -352,7 +327,8 @@ class Scenarios(APIBase):
         at least one combo must have `selected: true` (`RequiredSelectedCombo`), and two combos that resolve
         to the same qualifiers are a duplicate (`ValidationError: Duplicate combo`) even under different
         names. A refused saved combo comes back as a per-record error in the 207 envelope, not as an
-        exception, and nothing of it is written. `data` is sent in one request.
+        exception, and nothing of it is written. The route takes at most 500 saved combos per request
+        (ComboCurve 48.1), so a longer `data` is sent in requests of 500, one envelope per request.
 
         https://docs.api.combocurve.com/api/post-scenario-combos-upsert
 
@@ -398,7 +374,7 @@ class Scenarios(APIBase):
         }
         """
         url = self.get_scenario_combos_url(project_id, scenario_id)
-        scenarios = cast('list[WriteResponse]', self._post_items(url, data))
+        scenarios = cast('list[WriteResponse]', self._post_items(url, data, chunksize=MAX_SAVED_COMBO_RECORDS))
 
         return scenarios
 
@@ -407,7 +383,7 @@ class Scenarios(APIBase):
         Upserts scenario combos for a specific project id and scenario id, by `savedName`. The body and its
         rules are those of `post_scenario_combos` (one `selected: true` combo per saved combo; no two combos
         resolving to the same qualifiers); a refused saved combo is a per-record error in the 207 envelope.
-        `data` is sent in one request.
+        Sent in requests of at most 500 saved combos (ComboCurve 48.1), one envelope per request.
 
         https://docs.api.combocurve.com/api/put-scenario-combos-upsert
 
@@ -453,7 +429,7 @@ class Scenarios(APIBase):
         }
         """
         url = self.get_scenario_combos_url(project_id, scenario_id)
-        scenarios = cast('list[WriteResponse]', self._put_items(url, data))
+        scenarios = cast('list[WriteResponse]', self._put_items(url, data, chunksize=MAX_SAVED_COMBO_RECORDS))
 
         return scenarios
 
@@ -473,6 +449,7 @@ class Scenarios(APIBase):
         `comboIds` key (`?comboIds=a&comboIds=b`). Verified live 2026-11-12: a comma-joined value
         answers 400 (`... is not a valid ObjectId`), an id of another saved combo answers 400, and
         `comboName` (in the "Scenario Combos Overview" docs page) answers 400 `Unrecognized field`.
+        More than 100 `combo_ids` are refused before sending (the route's cap, C# SDK docs).
 
         https://docs.api.combocurve.com/api/delete-scenario-combos-delete
 
@@ -485,7 +462,9 @@ class Scenarios(APIBase):
         if combo_ids is not None:
             # An empty `comboIds` is dropped from the query, and the call would then delete the
             # whole saved combo. `combo_ids=None` is the way to ask for that.
-            filters['comboIds'] = self._require_id_sequence(combo_ids, 'combo_ids')
+            combo_id_list = self._require_id_sequence(combo_ids, 'combo_ids')
+            self._require_at_most(len(combo_id_list), MAX_COMBO_DELETE_IDS, 'combo_ids', 'ids')
+            filters['comboIds'] = combo_id_list
 
         url = self.get_scenario_combos_url(project_id, scenario_id, filters)
         return self._delete_headers(url)
@@ -506,47 +485,58 @@ class Scenarios(APIBase):
 
     def post_scenario_qualifiers(self, project_id: str, scenario_id: str, data: ItemList) -> list[WriteResponse]:
         """
-        Creates scenario qualifiers for a specific project id and scenario id.
+        Creates scenario qualifiers for a specific project id and scenario id. Each record is
+        `{"econModel": <camelCase econ name>, "name": ...}`.
+
+        A qualifier name is at most 16 characters (ComboCurve 48.1 applies the UI's naming rules; a
+        longer one is a per-record 400 `ValueError` in the 207 envelope, verified live 2026-12-08,
+        dev): check `failedCount`. The route takes at most 340 records per request, so a longer
+        `data` is sent in requests of 340, one envelope per request.
 
         https://docs.api.combocurve.com/api/post-qualifiers-upsert
         """
         url = self.get_scenario_qualifiers_url(project_id, scenario_id)
-        scenarios = cast('list[WriteResponse]', self._post_items(url, data))
+        scenarios = cast('list[WriteResponse]', self._post_items(url, data, chunksize=MAX_QUALIFIER_RECORDS))
 
         return scenarios
 
     def put_scenario_qualifiers(self, project_id: str, scenario_id: str, data: ItemList) -> list[WriteResponse]:
         """
-        Upserts scenario qualifiers for a specific project id and scenario id.
+        Upserts scenario qualifiers for a specific project id and scenario id. Same 16-character
+        name rule and 340-record requests as `post_scenario_qualifiers`; since 48.1 the route still
+        answers 207 when one record is invalid.
 
         https://docs.api.combocurve.com/api/put-qualifiers-upsert
         """
         url = self.get_scenario_qualifiers_url(project_id, scenario_id)
-        scenarios = cast('list[WriteResponse]', self._put_items(url, data))
+        scenarios = cast('list[WriteResponse]', self._put_items(url, data, chunksize=MAX_QUALIFIER_RECORDS))
 
         return scenarios
 
     def delete_scenario_qualifiers(
-        self, project_id: str, scenario_id: str, econ_names: str, qualifier_names: str
+        self,
+        project_id: str,
+        scenario_id: str,
+        econ_names: Union[str, Sequence[str]],
+        qualifier_names: Union[str, Sequence[str]],
     ) -> CaseInsensitiveDict[str]:
         """
-        Deletes scenario qualifiers for a specific project id and scenario id.
+        Deletes scenario qualifiers for a specific project id and scenario id: each name of
+        `qualifier_names` in each column of `econ_names` (camelCase econ names).
+
+        Each argument is a sequence of names, or one name, or names joined with `,` (split here).
+        They go as one repeated query key per name (`qualifierNames=A&qualifierNames=B`). Until 3.3.x
+        a comma-joined string was sent as one value, which the route reads as ONE name: with two or
+        more names it answered 204 with `X-Delete-Count: 0` and deleted nothing (verified live
+        2026-12-08, dev; the repeated form deleted both). More than 20 names in either argument are
+        refused before sending: the route answers 400 above 20 since ComboCurve 48.1.
 
         https://docs.api.combocurve.com/api/delete-qualifiers-delete
 
         Returns the headers from the delete response where 'X-Delete-Count' is
-        the number of wells deleted.
+        the number of qualifiers deleted.
         """
-        # Both filters are required by the API and always sent together, so refuse if
-        # EITHER is empty rather than only when both are. An unresolved lookup yielding ''
-        # in one field would otherwise forward `?econNames=&qualifierNames=P50` (or the
-        # mirror), and a blank filter the API may read as "unfiltered" widens the delete
-        # past what the caller named -- the same ARIES-empty-lookup hazard the well
-        # deletes guard against, applied per-field because both must be present.
-        if not econ_names or not qualifier_names:
-            raise ValueError('Must provide both econ_names and qualifier_names')
-
-        filters: dict[str, str] = {'econNames': econ_names, 'qualifierNames': qualifier_names}
+        filters = _qualifier_delete_filters(econ_names, qualifier_names, MAX_QUALIFIER_DELETE_NAMES)
         url = self.get_scenario_qualifiers_url(project_id, scenario_id, filters=filters)
         return self._delete_headers(url)
 
@@ -562,7 +552,9 @@ class Scenarios(APIBase):
         url = self.get_scenario_wells_url(project_id, scenario_id)
         return self._get_items(url)
 
-    def get_scenario_econ_model_assignments(self, project_id: str, scenario_id: str) -> ItemList:
+    def get_scenario_econ_model_assignments(
+        self, project_id: str, scenario_id: str, filters: Optional[QueryFilters] = None
+    ) -> ItemList:
         """
         Returns the scenario's econ-model assignment grid: one entry per well,
         each listing its assumption columns and, per column, the
@@ -572,11 +564,21 @@ class Scenarios(APIBase):
         `/well-assignments` route) and from
         `get_econ_model_assignments_by_type_by_id` (assignments *of one* econ
         model, the `/econ-models/{type}/{id}/assignments` route). This is the
-        scenario-wide grid at `/scenarios/{id}/assignments/econ-models`. Uses
-        cursor pagination (skip/take are ignored by this route).
+        scenario-wide grid at `/scenarios/{id}/assignments/econ-models`.
+
+        `filters` take `model`, `qualifierName`, `wellId` and `incrementalIndex` (C# SDK docs). `wellId`
+        may be a list, sent as repeated keys; a longer list than 100 is split into requests of 100 wells
+        and the rows are combined in request order. Pages of 500 (the route's maximum `take`; its default
+        is 25) are followed to the end through the `Link` header. Verified live 2026-12-08 on dev: `take`
+        and `skip` are honored (before 3.4.0 this docstring said they were ignored and the method read
+        pages of 25), and `take=501` is a 400.
         """
-        url = self.get_scenario_econ_model_assignments_url(project_id, scenario_id)
-        return self._get_items(url)
+        return self._get_items_in_value_batches(
+            lambda batch_filters: self.get_scenario_econ_model_assignments_url(project_id, scenario_id, batch_filters),
+            filters,
+            'wellId',
+            {'take': GET_LIMIT_MODEL_ASSIGNMENTS},
+        )
 
     def get_scenario_well_incrementals(
         self, project_id: str, scenario_id: str, filters: Optional[QueryFilters] = None
@@ -731,12 +733,14 @@ class Scenarios(APIBase):
         `data` is a sequence of well ids: the route body is a JSON array of id strings, not of objects.
         `ItemList` is still accepted so that callers that cast their ids to it keep type-checking. A
         single string raises `TypeError` before anything is sent; it would be sent as one id per character.
+        The route takes at most 25,000 ids per request (C# SDK docs), so a longer list is sent in
+        requests of 25,000, one envelope per request.
 
         https://docs.api.combocurve.com/api/post-scenario-wells-upsert
         """
         well_ids = _well_ids_for_scenario_wells_body(data)
         url = self.get_scenario_wells_url(project_id, scenario_id)
-        scenarios = cast('list[WriteResponse]', self._post_items(url, well_ids))
+        scenarios = cast('list[WriteResponse]', self._post_items(url, well_ids, chunksize=MAX_SCENARIO_WELL_IDS))
 
         return scenarios
 
@@ -749,12 +753,13 @@ class Scenarios(APIBase):
         `data` is a sequence of well ids: the route body is a JSON array of id strings, not of objects.
         `ItemList` is still accepted so that callers that cast their ids to it keep type-checking. A
         single string raises `TypeError` before anything is sent; it would be sent as one id per character.
+        Sent in requests of at most 25,000 ids (C# SDK docs), one envelope per request.
 
         https://docs.api.combocurve.com/api/put-scenario-wells-upsert
         """
         well_ids = _well_ids_for_scenario_wells_body(data)
         url = self.get_scenario_wells_url(project_id, scenario_id)
-        scenarios = cast('list[WriteResponse]', self._put_items(url, well_ids))
+        scenarios = cast('list[WriteResponse]', self._put_items(url, well_ids, chunksize=MAX_SCENARIO_WELL_IDS))
 
         return scenarios
 
@@ -1068,17 +1073,19 @@ class Scenarios(APIBase):
 
     def post_scenario_lookup_tables(self, project_id: str, data: ItemList) -> list[WriteResponse]:
         """
-        Creates scenario lookup-tables for a specific project id.
+        Creates scenario lookup-tables for a specific project id. Sent in requests of at most 500
+        tables (C# SDK docs), one envelope per request.
         """
         url = self.get_scenario_lookup_tables_url(project_id)
-        return cast('list[WriteResponse]', self._post_items(url, data))
+        return cast('list[WriteResponse]', self._post_items(url, data, chunksize=MAX_SCENARIO_LOOKUP_TABLE_RECORDS))
 
     def put_scenario_lookup_tables(self, project_id: str, data: ItemList) -> list[WriteResponse]:
         """
-        Upserts scenario lookup-tables for a specific project id.
+        Upserts scenario lookup-tables for a specific project id. Sent in requests of at most 500
+        tables (C# SDK docs), one envelope per request.
         """
         url = self.get_scenario_lookup_tables_url(project_id)
-        return cast('list[WriteResponse]', self._put_items(url, data))
+        return cast('list[WriteResponse]', self._put_items(url, data, chunksize=MAX_SCENARIO_LOOKUP_TABLE_RECORDS))
 
     def delete_scenario_lookup_table_by_id(self, project_id: str, lookup_table_id: str) -> CaseInsensitiveDict[str]:
         """
@@ -1244,25 +1251,29 @@ class Scenarios(APIBase):
         lookup_table_id: str,
         well_ids: Sequence[str],
         incremental_index: Optional[int] = None,
-    ) -> CaseInsensitiveDict[str]:
+        qualifier_name: Optional[str] = None,
+    ) -> WriteResponse:
         """
         Unassigns `well_ids` (max 500) from a specific lookup table in a scenario. Clears each
-        well's base row, or its `incremental_index` row when given.
+        well's base row, or its `incremental_index` row when given, in the qualifier
+        `qualifier_name`; without it, in the active qualifier of each column.
 
-        `well_ids` is required (3.1.0): the route takes the well ids as the request body, and
-        refuses a request without them (400, verified live 2026-11-12). Before 3.1.0 this method
-        sent no body and could not succeed.
+        Returns the 207 envelope (`successCount`, `failedCount`, `results`), one result per well
+        (ComboCurve 48.1; verified live 2026-12-08, dev). A cleared well is
+        `{"status": "Deleted", "code": 200, "id": ..., "cleared": [{"column": ..., "qualifierName": ...}]}`;
+        a well that does not hold the table in the targeted qualifier is `code` 404
+        (`LookupTableNotAssigned`); an id that is not a well is `code` 400. Check `failedCount`.
+        Until 3.3.x this route answered 204 with `X-Delete-Count` and this method returned the
+        headers; the API changed in 48.1, so a caller that read `X-Delete-Count` must read the
+        envelope instead.
 
-        **It clears only the column's active qualifier.** The route has no qualifier parameter;
-        `?qualifierName=` is ignored. Verified live 2026-11-13 (dev, forecast column): with the
-        table assigned in three qualifiers, one DELETE cleared `Default` while `Default` was active,
-        and only `Seller` after `Seller` was made active (`X-Delete-Count: 1` each time). For a
-        well assigned only in a non-active qualifier it answers 204 with `X-Delete-Count: 0` and
-        changes nothing (2026-11-12). Check `X-Delete-Count`.
+        The whole request fails (raised as `requests.HTTPError`, nothing cleared) when
+        `qualifier_name` names no qualifier of the scenario (404 `QualifierNotFound`) or a body
+        entry is not an ObjectId (400). `well_ids` is required (3.1.0): the route refuses a request
+        without them. A blank `qualifier_name` is refused before sending: the route could read it
+        as absent and clear the active qualifier instead.
 
         https://docs.api.combocurve.com/api/delete-scenario-lookup-tables-assignments
-
-        Returns the headers from the delete response.
 
         Example data:
         [
@@ -1271,14 +1282,11 @@ class Scenarios(APIBase):
         """
         well_id_list = self._require_id_sequence(well_ids, 'well_ids')
         self._require_at_most(len(well_id_list), MAX_LOOKUP_TABLE_UNASSIGN_WELLS, 'well_ids', 'ids')
-        filters = None if incremental_index is None else {'incrementalIndex': str(incremental_index)}
+        filters = _lookup_table_unassign_filters(incremental_index, qualifier_name)
         url = self.get_scenario_lookup_table_assignment_by_id_url(project_id, scenario_id, lookup_table_id, filters)
         # One request, not `_delete_responses`: its body is an `ItemList` it would chunk, and this
-        # route's body is a list of id strings capped above. So the blank-id refusal is applied here.
-        self._refuse_delete_of_a_blank_id(url)
-        response = self._request_with_retry('delete', url, json_body=well_id_list)
-        response.raise_for_status()
-        return response.headers
+        # route's body is a list of id strings capped above.
+        return cast('WriteResponse', self._send_for_item('delete', url, well_id_list))
 
 
 post_put_scenarios_response = """

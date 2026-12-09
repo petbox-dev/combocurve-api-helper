@@ -14,8 +14,8 @@ import urllib3.exceptions
 from pytest import MonkeyPatch
 
 from combocurve_api_helper import _transport
+from combocurve_api_helper._assignment_requests import _count_well_ids, _require_assignment_wells
 from combocurve_api_helper.base import WELL_FILTER_LIMIT, APIBase, Item, ItemList
-from combocurve_api_helper.scenarios import _count_well_ids, _require_assignment_wells
 from tests.http_fakes import (
     FakeResponse,
     RecordingTransport,

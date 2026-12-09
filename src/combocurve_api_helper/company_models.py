@@ -2,12 +2,12 @@ from typing import Optional, Union, cast
 
 from requests import Response
 
+from ._econ_model_base import POST_LIMIT as POST_LIMIT  # re-exported: an importable public name
+from ._econ_model_base import PUT_LIMIT as PUT_LIMIT
 from .base import LIST_SORT_ORDER, APIBase, Item, ItemList, WriteResponse
 from .config import EconModelEntry
 
 GET_LIMIT = 200
-POST_LIMIT = 500
-PUT_LIMIT = 500
 
 # Backwards-compatible alias: this module-level name is importable, so it stays
 # bound rather than being deleted in a minor release. `base.LIST_SORT_ORDER` is
@@ -377,18 +377,22 @@ class CompanyModels(APIBase):
         Creates company econ models of a specific type. Allows `econModelType`
         passed as a parameter rather than calling a different function for each
         model type.
+
+        A `data` of more than 500 econ models is sent in requests of 500, one envelope per request.
         """
         url = self.get_company_econ_models_by_type_url(econ_model_type)
-        return cast('list[WriteResponse]', self._post_items(url, data))
+        return cast('list[WriteResponse]', self._post_items(url, data, POST_LIMIT))
 
     def put_company_econ_models_by_type(self, econ_model_type: str, data: ItemList) -> list[WriteResponse]:
         """
         Upserts company econ models of a specific type. Allows `econModelType`
         passed as a parameter rather than calling a different function for each
         model type.
+
+        A `data` of more than 500 econ models is sent in requests of 500, one envelope per request.
         """
         url = self.get_company_econ_models_by_type_url(econ_model_type)
-        return cast('list[WriteResponse]', self._put_items(url, data))
+        return cast('list[WriteResponse]', self._put_items(url, data, PUT_LIMIT))
 
     def delete_company_econ_model_by_type_by_id(self, econ_model_type: str, model_id: str) -> list[Response]:
         """

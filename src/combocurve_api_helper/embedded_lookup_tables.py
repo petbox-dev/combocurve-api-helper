@@ -5,6 +5,7 @@ from requests.structures import CaseInsensitiveDict
 from .base import LIST_SORT_ORDER, APIBase, Item, ItemList, WriteResponse
 
 GET_LIMIT = 200  # the maximum of `take` on both embedded-lookup-table routes (verified live 2026-11-12)
+WRITE_LIMIT = 50  # records per POST/PUT (C# SDK docs, read 2026-12-08)
 
 
 class EmbeddedLookupTables(APIBase):
@@ -174,6 +175,8 @@ class EmbeddedLookupTables(APIBase):
         """
         Creates embedded lookup tables in a specific project.
 
+        A `data` of more than 50 embedded lookup tables is sent in requests of 50, one envelope per request.
+
         https://docs.api.combocurve.com/api/post-embedded-lookup-tables
 
         Example data:
@@ -223,11 +226,13 @@ class EmbeddedLookupTables(APIBase):
         """
         self._require_records(data, 'embedded lookup table')
         url = self.get_embedded_lookup_tables_url(project_id)
-        return cast('list[WriteResponse]', self._post_items(url, data))
+        return cast('list[WriteResponse]', self._post_items(url, data, WRITE_LIMIT))
 
     def put_embedded_lookup_tables(self, project_id: str, data: ItemList) -> list[WriteResponse]:
         """
         Replaces (by name) or creates embedded lookup tables in a specific project.
+
+        A `data` of more than 50 embedded lookup tables is sent in requests of 50, one envelope per request.
 
         https://docs.api.combocurve.com/api/put-embedded-lookup-tables
 
@@ -278,7 +283,7 @@ class EmbeddedLookupTables(APIBase):
         """
         self._require_records(data, 'embedded lookup table')
         url = self.get_embedded_lookup_tables_url(project_id)
-        return cast('list[WriteResponse]', self._put_items(url, data))
+        return cast('list[WriteResponse]', self._put_items(url, data, WRITE_LIMIT))
 
     def delete_embedded_lookup_table_by_id(
         self, project_id: str, embedded_lookup_table_id: str
@@ -364,6 +369,8 @@ class EmbeddedLookupTables(APIBase):
         """
         Creates company embedded lookup tables.
 
+        A `data` of more than 50 embedded lookup tables is sent in requests of 50, one envelope per request.
+
         https://docs.api.combocurve.com/api/post-company-embedded-lookup-tables
 
         Example data:
@@ -413,11 +420,13 @@ class EmbeddedLookupTables(APIBase):
         """
         self._require_records(data, 'embedded lookup table')
         url = self.get_company_embedded_lookup_tables_url()
-        return cast('list[WriteResponse]', self._post_items(url, data))
+        return cast('list[WriteResponse]', self._post_items(url, data, WRITE_LIMIT))
 
     def put_company_embedded_lookup_tables(self, data: ItemList) -> list[WriteResponse]:
         """
         Replaces (by name) or creates company embedded lookup tables.
+
+        A `data` of more than 50 embedded lookup tables is sent in requests of 50, one envelope per request.
 
         https://docs.api.combocurve.com/api/put-company-embedded-lookup-tables
 
@@ -468,7 +477,7 @@ class EmbeddedLookupTables(APIBase):
         """
         self._require_records(data, 'embedded lookup table')
         url = self.get_company_embedded_lookup_tables_url()
-        return cast('list[WriteResponse]', self._put_items(url, data))
+        return cast('list[WriteResponse]', self._put_items(url, data, WRITE_LIMIT))
 
     def delete_company_embedded_lookup_table_by_id(self, embedded_lookup_table_id: str) -> CaseInsensitiveDict[str]:
         """

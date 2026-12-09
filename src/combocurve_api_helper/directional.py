@@ -293,19 +293,12 @@ class Directional(APIBase):
 
         Example data:
         {
-            "spatialDataType": "NAD83",
-            "dataSource": "string",
+            "spatialDataType": "NAD27",
             "update": {
                 "measuredDepth": [
                     123.45
                 ],
                 "trueVerticalDepth": [
-                    123.45
-                ],
-                "latitude": [
-                    123.45
-                ],
-                "longitude": [
                     123.45
                 ],
                 "azimuth": [
@@ -318,6 +311,12 @@ class Directional(APIBase):
                     123.45
                 ],
                 "deviationNS": [
+                    123.45
+                ],
+                "latitude": [
+                    123.45
+                ],
+                "longitude": [
                     123.45
                 ]
             },
@@ -349,7 +348,8 @@ class Directional(APIBase):
             },
             "remove": [
                 123.45
-            ]
+            ],
+            "dataSource": "string"
         }
 
         Example response:

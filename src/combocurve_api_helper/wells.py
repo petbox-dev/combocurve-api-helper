@@ -471,6 +471,9 @@ class Wells(APIBase):
         """
         Deletes a list of project wells scoped from the project's id.
 
+        Since release 48.1 a project well that was promoted from a proposed well goes back to proposed instead
+        of being deleted; the company-wells delete still deletes it.
+
         https://docs.api.combocurve.com/api/delete-project-wells
 
         Returns the headers from the delete response where 'X-Delete-Count' is
@@ -500,6 +503,8 @@ class Wells(APIBase):
         """
         Upserts a specific project well from its well id.
 
+        Since release 48.1 this never adds a well, and an unknown id answers 404 when the project is at its well limit.
+
         https://docs.api.combocurve.com/api/put-projects-wells-by-id
         """
         url = self.get_project_well_by_id_url(project_id, well_id)
@@ -521,6 +526,9 @@ class Wells(APIBase):
     def delete_project_well_by_id(self, project_id: str, well_id: str) -> CaseInsensitiveDict[str]:
         """
         Deletes a specific project well from its well id.
+
+        Since release 48.1 a project well that was promoted from a proposed well goes back to proposed instead
+        of being deleted; the company-wells delete still deletes it.
 
         https://docs.api.combocurve.com/api/delete-project-well-by-id
 
@@ -924,7 +932,7 @@ wells_response = """
                 "gasShrunkEur": 123.45,
                 "gasShrunkEurOverPll": 123.45,
                 "hasDirectionalSurvey": true,
-                "first_discount_cash_flow": 123.45,
+                "firstDiscountCashFlow": 123.45,
                 "irr": 123.45,
                 "nglShrunkEur": 123.45,
                 "nglShrunkEurOverPll": 123.45,
@@ -1298,7 +1306,7 @@ well_response = """
             "gasShrunkEur": 123.45,
             "gasShrunkEurOverPll": 123.45,
             "hasDirectionalSurvey": true,
-            "first_discount_cash_flow": 123.45,
+            "firstDiscountCashFlow": 123.45,
             "irr": 123.45,
             "nglShrunkEur": 123.45,
             "nglShrunkEurOverPll": 123.45,
