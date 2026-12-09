@@ -28,6 +28,7 @@ from .forecast_parameters import forecast_parameters_to_row_dicts as forecast_pa
 from .forecast_parameters import write_forecast_parameters_csv as write_forecast_parameters_csv
 from .forecasts import Forecasts
 from .formations import Formations
+from .general_options import GeneralOptionsAssignments
 from .inventory_plans import InventoryPlans
 from .inventory_scenarios import InventoryScenarios
 from .models import Models
@@ -61,6 +62,7 @@ class ComboCurveAPI(
     Production,
     EconRuns,
     Wells,
+    GeneralOptionsAssignments,
     Models,
     CompanyModels,
     Forecasts,

@@ -27,6 +27,16 @@ in ComboCurve's C# SDK docs (read 2026-12-08).
 
 ### Added
 
+- General options per scenario (`GeneralOptionsAssignments`): `get_scenario_general_options_model(project_id,
+  scenario_id)` returns the model a scenario holds (or None), `put_scenario_general_options_model(project_id,
+  scenario_id, model_id)` assigns one and `delete_scenario_general_options_model(...)` removes it. General
+  options are assigned per scenario, with no wells and no qualifier, so they are in neither the econ-model
+  assignment grid nor `get_scenario_qualifiers`, and the per-well assignment methods do not fit them. The read
+  looks at every general-options model of the project (the assignment read takes no scenario filter); the
+  write replaces the scenario's previous model with no warning from the server. A model id that is not a
+  general-options model of the project raises `ValueError` before anything is sent. Verified live on dev,
+  2026-12-09 (`tests/test_general_options_live.py`). An econ run does not record which model it used: its
+  one-liners echo `discountDate` and the BOE conversions but not the model or the discount rates.
 - Well calcs runs (`WellCalcs`): `post_well_calcs_run` / `post_project_well_calcs_run` start an asynchronous
   recalculation of the calculated well headers (months produced, cumulative volumes, first/last-month
   values) for up to 1,000 wells; `get_*_status` and `wait_for_*` poll the job. Production written through

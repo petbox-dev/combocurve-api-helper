@@ -201,6 +201,8 @@ dev and delete them; the econ-settings test also needs `CC_DEV_ECON_CATEGORY` an
 (a real econ column and its category, e.g. `Cash Flow` / `net_income`). `test_well_calcs_live.py` starts a
 well-calcs run on the first company well and the first project well of dev (`take=1`), which refreshes the
 calculated headers of those existing wells; it creates nothing (the project test needs `CC_DEV_PROJECT_ID`).
+`test_general_options_live.py` creates and deletes a throwaway general-options model, assigns it to the dev
+scenario and puts the scenario's own model back (needs `CC_DEV_PROJECT_ID` and `CC_DEV_SCENARIO_ID`).
 Production comments are enabled on
 dev since 2026-11-22 (they answered `ProductionCommentsDisabledError` before); the company-scope comment needs a
 company well, not a project well. The dev credentials
@@ -218,7 +220,10 @@ OwnershipQualifiers, Exports, EmbeddedLookupTables, EconSettings, ProductionComm
 WellCalcs, ProposedWells, InventoryPlans, InventoryScenarios` (the last four are the 48.1 groups; the dev tenant
 answered 404 to every inventory route on 2026-12-08; production answered the list and count calls with 200 but
 held no inventory objects, so beyond those calls the three inventory mixins are not verified live). Each of those is a mixin in its own module that
-subclasses `APIBase`. Users only ever instantiate `ComboCurveAPI`.
+subclasses `APIBase`. Users only ever instantiate `ComboCurveAPI`. `GeneralOptionsAssignments` (listed before
+`Models`, which it subclasses) is the one scenario-level assignment: a scenario holds one general-options model,
+with no wells and no qualifier, so it is outside the per-well assignment methods and the econ-model grid
+(`econModels.json` keeps `assignable: false` for it on purpose; the flag only gates per-well methods).
 
 **`base.py` is the HTTP engine.** `APIBase` holds the auth object and all request plumbing. For each verb
 there are four parallel methods following one naming scheme:
