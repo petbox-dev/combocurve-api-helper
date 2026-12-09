@@ -228,7 +228,8 @@ there are four parallel methods following one naming scheme:
 - `_<verb>_items_iterator` → yields `ItemList` (JSON parsed to list-of-dicts) per page
 - `_<verb>_items` → flattened `ItemList`
 
-GET goes through `_request_items_pages`; POST/PATCH/PUT/DELETE go through `_request_items_pages_chunks`,
+GET goes through `_request_items_pages` (a wrapper over `_request_pages_with_next_url`, which `iter_pages` also
+calls); POST/PATCH/PUT/DELETE go through `_request_items_pages_chunks`,
 which splits `data` into `chunksize` batches (via `more_itertools.chunked`). Pagination is automatic:
 both loops follow `_next_page_url_on_request_origin` over `get_next_page_url(response.headers)` (`_transport.py`,
 re-exported by `base.py`; it accepts `; rel="next"` with a space,
@@ -356,7 +357,8 @@ empty body must return `_delete_headers(url)`, never `_delete_items` (which pars
 `_get_items_iterator` delegates to it and stays, because a downstream server calls it.
 `iter_pages_with_next_link(url, params)` yields the same pages as `Page(items, next_url)`, so a caller can see
 whether a next page was offered without requesting it; `iter_pages` yields `page.items` from it. Both follow
-`Link` through the one private `_request_pages_with_next_url`. Never name a public method `*_url` unless it
+`Link` through the one private `_request_pages_with_next_url` (the chunked-write loop,
+`_request_items_pages_chunks`, is the only other `Link` follower). Never name a public method `*_url` unless it
 is a url builder: the route audit (`tests/route_manifest.public_method_names`) skips every `*_url` name.
 
 **Route paths are hand-written and were wrong FIVE times.** `forecast-monthly-volumes`,

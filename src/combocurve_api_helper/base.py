@@ -149,6 +149,7 @@ class Page:
     `items` is the parsed JSON list of the response (what `iter_pages` yields). `next_url` is the url the
     next request would be sent to: the `rel="next"` url of the response's `Link` header, on the scheme and
     host of the request (never the host the header names), or None when the server offered no next page.
+    `frozen` blocks reassigning a field; `items` is a list, so a `Page` is not hashable.
     """
 
     items: ItemList
@@ -290,7 +291,7 @@ class APIBase:
     def _request_items_pages(self, method: str, url: str, params: Optional[QueryParams] = None) -> Iterator[Response]:
         """
         Generic method for dispatching GET requests for the given `url` yielding
-        response of each page
+        response of each page. The loop is `_request_pages_with_next_url`; this drops the next url.
         """
         for response, _next_page_url in self._request_pages_with_next_url(method, url, params):
             yield response
@@ -300,9 +301,10 @@ class APIBase:
     ) -> Iterator[tuple[Response, Optional[str]]]:
         """Yield each page's response with the url of the next page (None on the last page).
 
-        The one place the `Link` header is followed: the next url is `_next_page_url_on_request_origin` of the
-        response, and the next request is sent to it only when the caller reads the next pair. `params` go to
-        the first request only; the next url carries the query string.
+        The `Link` follower for requests without a body (`_request_items_pages_chunks` follows it for a chunked
+        write): the next url is `_next_page_url_on_request_origin` of the response, and the next request is
+        sent to it only when the caller reads the next pair. `params` go to the first request only; the next url
+        carries the query string.
         """
         # keep fetching while there are more records to be returned
         while True:
@@ -574,6 +576,10 @@ class APIBase:
 
         `params` goes to `requests` apart from the query string of `url`. A key in both is sent once:
         the url wins (see `_drop_params_already_in_url`).
+
+        A `Link` header that cannot be parsed as a url raises `ValueError` before that page is yielded:
+        the next url is read from the response before the page is handed out, and a bad one is not
+        treated as the last page.
 
         To learn whether the server offered a next page without requesting it, use
         `iter_pages_with_next_link`, which yields the same pages with their next url.

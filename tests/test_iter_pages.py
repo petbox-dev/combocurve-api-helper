@@ -5,6 +5,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+import requests
+
 from combocurve_api_helper import Page
 from tests.http_fakes import FakeResponse, install_recording_transport, make_offline_api
 
@@ -17,6 +20,7 @@ if TYPE_CHECKING:
 
 FIRST_URL = 'https://api.combocurve.com/v1/projects?take=2'
 SECOND_URL = 'https://api.combocurve.com/v1/projects?take=2&skip=2'
+INTERNAL_HOST_SECOND_URL = 'https://external-api-000000000000.us-central1.run.app/v1/projects?take=2&skip=2'
 THIRD_URL = 'https://api.combocurve.com/v1/projects?take=2&skip=4'
 
 FIRST_PAGE: ItemList = [{'id': 'a'}, {'id': 'b'}]
@@ -51,10 +55,9 @@ def test_two_pages_are_followed_through_the_link_header(monkeypatch: MonkeyPatch
 
 
 def test_next_page_keeps_the_request_host_when_link_names_another(monkeypatch: MonkeyPatch) -> None:
-    internal = 'https://external-api-000000000000.us-central1.run.app/v1/projects?take=2&skip=2'
     transport = install_recording_transport(
         monkeypatch,
-        FakeResponse(200, FIRST_PAGE, headers=link(internal)),
+        FakeResponse(200, FIRST_PAGE, headers=link(INTERNAL_HOST_SECOND_URL)),
         FakeResponse(200, SECOND_PAGE),
     )
 
@@ -134,8 +137,7 @@ def test_the_last_page_has_no_next_url(monkeypatch: MonkeyPatch) -> None:
 
 
 def test_the_next_url_keeps_the_request_host_when_link_names_another(monkeypatch: MonkeyPatch) -> None:
-    internal = 'https://external-api-000000000000.us-central1.run.app/v1/projects?take=2&skip=2'
-    install_recording_transport(monkeypatch, FakeResponse(200, FIRST_PAGE, headers=link(internal)))
+    install_recording_transport(monkeypatch, FakeResponse(200, FIRST_PAGE, headers=link(INTERNAL_HOST_SECOND_URL)))
 
     first = next(make_offline_api().iter_pages_with_next_link(FIRST_URL))
 
@@ -162,3 +164,36 @@ def test_iter_pages_yields_the_items_of_iter_pages_with_next_link(monkeypatch: M
     from_iter_pages = list(api.iter_pages(FIRST_URL))
 
     assert from_iter_pages == with_next_url == [FIRST_PAGE, SECOND_PAGE, THIRD_PAGE]
+
+
+def test_an_http_error_on_the_first_page_raises_before_any_page_is_yielded(monkeypatch: MonkeyPatch) -> None:
+    install_recording_transport(monkeypatch, FakeResponse(500, {'message': 'boom'}))
+
+    with pytest.raises(requests.HTTPError):
+        next(make_offline_api().iter_pages_with_next_link(FIRST_URL))
+
+
+def test_an_http_error_on_a_later_page_keeps_the_pages_already_yielded(monkeypatch: MonkeyPatch) -> None:
+    install_recording_transport(
+        monkeypatch,
+        FakeResponse(200, FIRST_PAGE, headers=link(SECOND_URL)),
+        FakeResponse(500, {'message': 'boom'}),
+    )
+    iterator = make_offline_api().iter_pages_with_next_link(FIRST_URL)
+
+    first = next(iterator)
+
+    assert first == Page(items=FIRST_PAGE, next_url=SECOND_URL)
+    with pytest.raises(requests.HTTPError):
+        next(iterator)
+
+
+def test_a_link_that_is_not_a_url_raises_before_its_page_is_yielded(monkeypatch: MonkeyPatch) -> None:
+    # A bad `Link` must stop the listing loudly, never read as "no next page" (a silently short list).
+    install_recording_transport(
+        monkeypatch, FakeResponse(200, FIRST_PAGE, headers={'Link': '<http://[::1>;rel="next"'})
+    )
+    iterator = make_offline_api().iter_pages(FIRST_URL)
+
+    with pytest.raises(ValueError, match='Invalid IPv6 URL'):
+        next(iterator)

@@ -41,8 +41,9 @@ in ComboCurve's C# SDK docs (read 2026-12-08).
   (`items`, `next_url`; `Page` is exported from the package), so a caller that reads one page can tell
   whether the server offered a next page without sending the next request. `next_url` is the `Link`
   `rel="next"` url on the request's scheme and host (the url the iterator requests next), or None on the last
-  page. `iter_pages` now yields `page.items` from it and is otherwise unchanged; both share the one `Link`
-  follower.
+  page. `iter_pages` now yields `page.items` from it; one difference: a `Link` header that is not a valid url raises
+  `ValueError` before that page is yielded (it used to be yielded first, and the error came on the next read). Both share the one `Link`
+  follower for GET (the chunked-write loop follows `Link` separately).
 
 ### Fixed
 
