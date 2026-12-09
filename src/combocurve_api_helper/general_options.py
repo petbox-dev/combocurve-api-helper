@@ -21,8 +21,9 @@ class GeneralOptionsAssignments(Models):
     per-type assignment methods of `Models` take wells, which is the wrong shape for this type; use these
     three methods instead.
 
-    An econ run does not record which model it used. Its one-liners echo the values the run used
-    (`discountDate`, the BOE conversions) but no model id or name and not the discount rates.
+    An econ run does not record which model it used. Its REST one-liners echo the values the run used
+    (`discountDate`, the BOE conversions) but no model id or name and not the discount rates; the one-liner
+    export (`post_export_econ_one_liners`, parquet) adds `first_discount_rate` and `second_discount_rate`.
     """
 
     def get_scenario_general_options_model(self, project_id: str, scenario_id: str) -> Optional[Item]:

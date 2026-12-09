@@ -36,7 +36,8 @@ in ComboCurve's C# SDK docs (read 2026-12-08).
   write replaces the scenario's previous model with no warning from the server. A model id that is not a
   general-options model of the project raises `ValueError` before anything is sent. Verified live on dev,
   2026-12-09 (`tests/test_general_options_live.py`). An econ run does not record which model it used: its
-  one-liners echo `discountDate` and the BOE conversions but not the model or the discount rates.
+  REST one-liners echo `discountDate` and the BOE conversions but not the model or the discount rates; the
+  one-liner export (parquet only) adds `first_discount_rate` and `second_discount_rate`.
 - Well calcs runs (`WellCalcs`): `post_well_calcs_run` / `post_project_well_calcs_run` start an asynchronous
   recalculation of the calculated well headers (months produced, cumulative volumes, first/last-month
   values) for up to 1,000 wells; `get_*_status` and `wait_for_*` poll the job. Production written through
