@@ -10,6 +10,9 @@ from .models import Models
 # `Default`, so every write sends it.
 GENERAL_OPTIONS_QUALIFIER_NAME = 'Default'
 
+# The `econModelType` of the one econ-model type this mixin serves (the by-type routes take it as a parameter).
+GENERAL_OPTIONS_ECON_MODEL_TYPE = 'GeneralOptions'
+
 
 class GeneralOptionsAssignments(Models):
     """
@@ -36,24 +39,17 @@ class GeneralOptionsAssignments(Models):
         model. A scenario found under more than one model raises `RuntimeError`, because the server holds one
         model per scenario and a second holder means this read cannot say which one a run would use.
 
-        https://docs.api.combocurve.com/api/get-econ-models-assignments-read
+        Returns the model as `get_general_options_models` returns one.
 
-        The model, as `get_general_options_models` returns one:
-        {
-            "id": "string",
-            "name": "string",
-            "econModelType": "GeneralOptions",
-            "mainOptions": {},
-            "discountTable": {},
-            "boeConversion": {},
-            "reportingUnits": {}
-        }
+        https://docs.api.combocurve.com/api/get-econ-models-assignments-read
         """
-        self._require_id(scenario_id, 'scenario_id')
+        scenario_id = self._require_nonblank_id(scenario_id, 'scenario_id')
         holders: list[Item] = []
         for model in self.get_general_options_models(project_id):
-            url = self.get_econ_model_assignments_by_type_by_id_url(project_id, 'GeneralOptions', str(model['id']))
-            if any(row.get('scenario') == scenario_id for row in self._get_items(url)):
+            rows = self.get_econ_model_assignments_by_type_by_id(
+                project_id, GENERAL_OPTIONS_ECON_MODEL_TYPE, str(model['id'])
+            )
+            if any(row.get('scenario') == scenario_id for row in rows or []):
                 holders.append(model)
 
         if len(holders) > 1:
@@ -64,63 +60,60 @@ class GeneralOptionsAssignments(Models):
     def put_scenario_general_options_model(self, project_id: str, scenario_id: str, model_id: str) -> WriteResponse:
         """
         Assigns a general-options model to a scenario, and returns the write envelope (201 `Created` for the
-        one record on success).
+        one record on success). A refused record is reported in the envelope, not raised: check `failedCount`.
 
         **The write replaces the scenario's previous model with no warning.** Read it first with
         `get_scenario_general_options_model` when it may have to be restored. The model must be a
-        general-options model of the project: any other id raises `ValueError` before anything is sent.
+        general-options model of the project: any other id raises `ValueError` before the write is sent (the read
+        that checks it is sent first).
 
         https://docs.api.combocurve.com/api/put-econ-model-assignment-upsert
-
-        The write envelope:
-        {
-            "successCount": 1,
-            "failedCount": 0,
-            "results": [
-                {
-                    "status": "Created",
-                    "code": 201,
-                    "chosenID": "Default"
-                }
-            ]
-        }
         """
-        self._require_id(scenario_id, 'scenario_id')
-        self._require_general_options_model(project_id, model_id)
+        scenario_id = self._require_nonblank_id(scenario_id, 'scenario_id')
+        model_id = self._require_general_options_model(project_id, model_id)
         record: Item = {
             'scenario': scenario_id,
             'qualifierName': GENERAL_OPTIONS_QUALIFIER_NAME,
             'allWells': False,
             'wells': [],
         }
-        return self.put_econ_model_assignments_by_type_by_id(project_id, 'GeneralOptions', model_id, [record])[0]
+        return self.put_econ_model_assignments_by_type_by_id(
+            project_id, GENERAL_OPTIONS_ECON_MODEL_TYPE, model_id, [record]
+        )[0]
 
     def delete_scenario_general_options_model(self, project_id: str, scenario_id: str, model_id: str) -> Response:
         """
         Removes a general-options model from a scenario and returns the response (204 on dev, with no
-        `X-Delete-Count` header). The scenario then holds no general-options model. The model must be a
-        general-options model of the project, or `ValueError` is raised before anything is sent.
+        `X-Delete-Count` header). The scenario then holds no general-options model, provided `model_id` is the
+        one it held: the response does not say whether a row was removed, so a `model_id` that the scenario
+        does not hold changes nothing and answers the same way (not verified live). Check with
+        `get_scenario_general_options_model`. A scenario left holding a model that was deleted cannot be unassigned
+        here (the model is refused as not of the project): use `delete_econ_model_assignments_by_type_by_id` with
+        `qualifier_name='Default'`. The model must be a general-options model of the project, or
+        `ValueError` is raised before the delete is sent (the read that checks it is sent first).
 
         https://docs.api.combocurve.com/api/delete-econ-model-assignment-delete
         """
-        self._require_id(scenario_id, 'scenario_id')
-        self._require_general_options_model(project_id, model_id)
+        # Refuse a blank scenario before the validation read below: the wrapped delete would also refuse it, but
+        # only after that GET has been sent.
+        scenario_id = self._require_nonblank_id(scenario_id, 'scenario_id')
+        model_id = self._require_general_options_model(project_id, model_id)
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, 'GeneralOptions', model_id, scenario_id, qualifier_name=GENERAL_OPTIONS_QUALIFIER_NAME
+            project_id,
+            GENERAL_OPTIONS_ECON_MODEL_TYPE,
+            model_id,
+            scenario_id,
+            qualifier_name=GENERAL_OPTIONS_QUALIFIER_NAME,
         )[0]
 
-    @staticmethod
-    def _require_id(value: str, name: str) -> None:
-        """Refuses a blank id: a route may read it as absent and act on more than the caller meant."""
-        if not value.strip():
-            raise ValueError(f'{name} must name an object; it is blank')
-
-    def _require_general_options_model(self, project_id: str, model_id: str) -> None:
+    def _require_general_options_model(self, project_id: str, model_id: str) -> str:
         """
-        Refuses an id that is not a general-options model of the project, so a model of another type (which
-        the assignment route would take for its own type) is never written as general options.
+        Returns `model_id` stripped, or raises `ValueError` when it is blank or is not a general-options model of
+        the project, so a model of another type (which the assignment route would take for its own type) is
+        never written as general options.
         """
-        self._require_id(model_id, 'model_id')
+        model_id = self._require_nonblank_id(model_id, 'model_id')
         model_ids = {str(model['id']) for model in self.get_general_options_models(project_id)}
         if model_id not in model_ids:
             raise ValueError(f'{model_id} is not a general-options model of project {project_id}')
+        return model_id

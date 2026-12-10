@@ -809,6 +809,18 @@ class APIBase:
         return records
 
     @staticmethod
+    def _require_nonblank_id(value: str, argument: str) -> str:
+        """
+        Return `value` with its surrounding whitespace stripped, or raise `ValueError` when it is blank, so a
+        route never reads a blank id as absent and acts on more than the caller meant. Send the returned
+        value, not the argument: `' a '` goes out as `'a'`, as `_require_id_sequence` does for a list.
+        """
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError(f'{argument} must name an object; it is blank')
+        return stripped
+
+    @staticmethod
     def _require_id_sequence(ids: Sequence[str], argument: str) -> list[str]:
         """
         Return `ids` as a list, or raise when it names no id: a bare `str` (it would be sent one

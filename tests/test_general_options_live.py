@@ -58,6 +58,7 @@ def _fixture_model(api: ComboCurveAPI) -> Iterator[str]:
 
 
 def _held_model_id(api: ComboCurveAPI) -> str | None:
+    """The id of the general-options model the dev scenario holds now, or None."""
     model = api.get_scenario_general_options_model(PROJECT_ID, SCENARIO_ID)
     return None if model is None else str(model['id'])
 
@@ -66,12 +67,18 @@ def test_general_options_assign_read_and_unassign_round_trip(dev_api: ComboCurve
     original = _held_model_id(dev_api)
     try:
         with _fixture_model(dev_api) as model_id:
-            envelope = dev_api.put_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, model_id)
-            assert envelope['successCount'] == 1, envelope
-            assert _held_model_id(dev_api) == model_id
+            try:
+                envelope = dev_api.put_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, model_id)
+                assert envelope['successCount'] == 1, envelope
+                assert _held_model_id(dev_api) == model_id
 
-            dev_api.delete_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, model_id)
-            assert _held_model_id(dev_api) is None
+                dev_api.delete_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, model_id)
+                assert _held_model_id(dev_api) is None
+            finally:
+                # Unassign before the fixture deletes the model: a scenario left on a deleted model cannot be
+                # unassigned through the helper (it refuses an id that is not a model of the project).
+                if _held_model_id(dev_api) == model_id:
+                    dev_api.delete_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, model_id)
     finally:
         if original is not None and _held_model_id(dev_api) != original:
             dev_api.put_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, original)

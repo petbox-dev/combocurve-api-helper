@@ -2045,7 +2045,7 @@
       "name": "get-general-options",
       "area": "econ-models",
       "status": "wrapped",
-      "method": "delete_scenario_general_options_model"
+      "method": "get_econ_models_by_type"
     },
     {
       "verb": "HEAD",

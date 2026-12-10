@@ -544,7 +544,9 @@ def build_manifest(
     previous: list[Route],
 ) -> list[Route]:
     """One Route per collection operation, sorted by path then verb. A route that a method sends is
-    `wrapped` (the first method `routes_reached` lists); an unreached route keeps its hand-set status
+    `wrapped` (by the method whose name starts with the route's verb, else the first method
+    `routes_reached` lists: a method that only reads a route to validate must not take the label of the method
+    that wraps it); an unreached route keeps its hand-set status
     when it has one, else it is `gap`."""
     previous_by_key = {_key_with_every_parameter_as_id(*route.key): route for route in previous}
     reached = routes_reached(((verb, segments) for _, _, verb, segments in operations), sent)
@@ -554,7 +556,8 @@ def build_manifest(
         reaching = reached.get((verb, segments), [])
         earlier = previous_by_key.get(_key_with_every_parameter_as_id(verb, path))
         if reaching:
-            routes.append(Route(verb, path, name, area, 'wrapped', method=reaching[0]))
+            wrapper = next((method for method in reaching if method.startswith(f'{verb.lower()}_')), reaching[0])
+            routes.append(Route(verb, path, name, area, 'wrapped', method=wrapper))
         elif earlier is not None and earlier.status in HAND_KEPT_STATUSES:
             routes.append(Route(verb, path, name, area, earlier.status, note=earlier.note))
         else:

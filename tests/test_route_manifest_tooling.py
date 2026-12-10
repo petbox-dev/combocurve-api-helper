@@ -114,6 +114,26 @@ def test_a_literal_valued_parameter_takes_a_literal_when_no_sibling_spells_it() 
     assert routes_reached([template], sent) == {template: ['get_fluid_assignments']}
 
 
+def test_a_route_is_wrapped_by_the_method_named_for_its_verb_not_the_first_that_sends_it() -> None:
+    # A delete method that reads the list route to validate sorts before the real wrapper.
+    operations = [CollectionOperation('get-things', 'things', 'GET', ('v1', 'things'))]
+    sent = {
+        'delete_one_thing': {_template('GET /v1/things')},
+        'get_things': {_template('GET /v1/things')},
+    }
+    assert build_manifest(operations, sent, []) == [
+        Route('GET', '/v1/things', 'get-things', 'things', 'wrapped', method='get_things')
+    ]
+
+
+def test_a_route_with_no_method_named_for_its_verb_keeps_the_first_method() -> None:
+    operations = [CollectionOperation('head-things', 'things', 'HEAD', ('v1', 'things'))]
+    sent = {'count_things': {_template('HEAD /v1/things')}, 'count_things_again': {_template('HEAD /v1/things')}}
+    assert build_manifest(operations, sent, []) == [
+        Route('HEAD', '/v1/things', 'head-things', 'things', 'wrapped', method='count_things')
+    ]
+
+
 def test_a_hand_kept_status_survives_the_new_spelling_of_a_literal_valued_parameter() -> None:
     previous = [Route('GET', '/v1/custom-columns/:p', 'get-custom-columns', 'custom-columns', 'retired', note='gone')]
     operations = [

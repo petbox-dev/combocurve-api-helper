@@ -34,7 +34,7 @@ in ComboCurve's C# SDK docs (read 2026-12-08).
   assignment grid nor `get_scenario_qualifiers`, and the per-well assignment methods do not fit them. The read
   looks at every general-options model of the project (the assignment read takes no scenario filter); the
   write replaces the scenario's previous model with no warning from the server. A model id that is not a
-  general-options model of the project raises `ValueError` before anything is sent. Verified live on dev,
+  general-options model of the project raises `ValueError` before the write is sent. Verified live on dev,
   2026-12-09 (`tests/test_general_options_live.py`). An econ run does not record which model it used: its
   REST one-liners echo `discountDate` and the BOE conversions but not the model or the discount rates; the
   one-liner export (parquet only) adds `first_discount_rate` and `second_discount_rate`.
