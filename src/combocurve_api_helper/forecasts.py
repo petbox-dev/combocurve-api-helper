@@ -755,7 +755,7 @@ class Forecasts(APIBase):
         Deletes a specific forecast from its project id and forecast id, and returns the headers of the
         delete response.
 
-        The route answers a success with an empty body (verified live 2026-11-22 on dev). Through 3.2.0 this
+        The route answers a success with an empty body (verified live 2026-11-22). Through 3.2.0 this
         method returned the parsed body, so it raised `JSONDecodeError` after the forecast was already
         deleted; it now returns the headers, like the other delete-by-id methods.
 
@@ -857,7 +857,7 @@ class Forecasts(APIBase):
 
         A segment's `slope` is the SIGN of the slope (-1, 0 or 1) for every segment type, not its
         value; the value is `slopeValue`, which only `linear` segments carry. Verified live 2026-11-21
-        on dev over 3,695 outputs: `arps`, `arps_modified` and `exp_dec` read -1, `arps_inc` and
+        over 3,695 outputs: `arps`, `arps_modified` and `exp_dec` read -1, `arps_inc` and
         `exp_inc` read 1, `flat` and `empty` read 0, all with no `slopeValue`; every `linear` segment
         had `slopeValue` (for example `qStart` 350, `qEnd` 940 over 30 days: `slope` 1, `slopeValue`
         19.67). The examples below are spoofed and show both fields with the same number. The writes
@@ -1205,7 +1205,7 @@ class Forecasts(APIBase):
 
         Scope: this one forecast, named in the path. To read several forecasts, call this once per
         forecast (`get_forecasts` lists them), or call `Root.get_root_forecast_daily_volumes` with a
-        `project` filter: before ComboCurve 48.1 its project-scoped listing returned wrong rows (dev, 2026-11-21),
+        `project` filter: before ComboCurve 48.1 its project-scoped listing returned wrong rows (2026-11-21),
         so that method reads the project listing once and checks it against the project count (with a `well`
         filter it reads one forecast at a time).
 
@@ -1286,7 +1286,7 @@ class Forecasts(APIBase):
 
         Scope: this one forecast, named in the path. To read several forecasts, call this once per
         forecast (`get_forecasts` lists them), or call `Root.get_root_forecast_monthly_volumes` with a
-        `project` filter: before ComboCurve 48.1 its project-scoped listing returned wrong rows (dev, 2026-11-21),
+        `project` filter: before ComboCurve 48.1 its project-scoped listing returned wrong rows (2026-11-21),
         so that method reads the project listing once and checks it against the project count (with a `well`
         filter it reads one forecast at a time).
 
@@ -1509,7 +1509,7 @@ class Forecasts(APIBase):
         Inserts a specific well's forecast parameters from its forecast id,
         well id, phase, and series.
 
-        Behavior verified live 2026-11-22 on dev (the API docs state none of it):
+        Behavior verified live 2026-11-22 (the API docs state none of it):
 
         - Only a deterministic forecast takes segments; a probabilistic one answers 400
           `Only deterministic forecasts are supported`.
@@ -1566,7 +1566,7 @@ class Forecasts(APIBase):
 
         Takes `slope` on a `linear` segment as the value in rate units per day, with the same rules, the
         same refusals and the same 201 answer (status `Created`, key `segmentsCount`) as
-        `post_forecast_segment_parameters`; verified live 2026-11-22 on dev with the same requests. This
+        `post_forecast_segment_parameters`; verified live 2026-11-22 with the same requests. This
         method sends `data` as given; it converts nothing.
 
         https://docs.api.combocurve.com/api/put-projects-forecast-segment-parameters
@@ -1606,7 +1606,7 @@ class Forecasts(APIBase):
         Deletes a specific well's forecast parameters from its forecast id,
         well id, phase, and series, and returns the headers of the delete response.
 
-        The route answers a success with an empty body (verified live 2026-11-22 on dev). Through 3.2.0
+        The route answers a success with an empty body (verified live 2026-11-22). Through 3.2.0
         this method returned the parsed body, so it raised `JSONDecodeError` after the route had already
         answered success.
 

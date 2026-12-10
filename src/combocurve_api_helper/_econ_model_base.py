@@ -318,7 +318,7 @@ class _EconModelMethodsBase(APIBase):
         Both are sent as one repeated `wells` key per id (`wells=a&wells=b`):
         the route refuses a comma-joined value with 400 `RequestStructureError`
         (`` `a,b` is not a valid ObjectId ``), and deletes both wells with the
-        repeated keys (`X-Delete-Count: 2`); verified live 2026-11-21 (dev).
+        repeated keys (`X-Delete-Count: 2`); verified live 2026-11-21.
         The comma-joined form this method sent before was refused for two wells.
 
         A `wells` that names no well is refused with `ValueError` before
@@ -326,7 +326,7 @@ class _EconModelMethodsBase(APIBase):
         empty string, or a string with an empty element between commas (`','`,
         `'a,'`). Each would send a blank well id; the route answers a blank
         `wells=` with 400 `RequestStructureError` (`` `` is not a valid
-        ObjectId ``) and deletes nothing (verified live 2026-11-21, dev). Leave
+        ObjectId ``) and deletes nothing (verified live 2026-11-21). Leave
         `wells` as `None` to send no well filter. The whitespace around each
         id is stripped. A blank `scenario_id`, or a blank `qualifier_name`
         (leave it `None` for every qualifier), is refused the same way: the
@@ -334,7 +334,7 @@ class _EconModelMethodsBase(APIBase):
 
         At most 100 well ids per call: the route answers 101 with 400
         `RequestStructureError` (`` `[object Object]` is not a valid
-        ObjectId ``) and 500 with 431 (verified live 2026-11-21, dev). A
+        ObjectId ``) and 500 with 431 (verified live 2026-11-21). A
         longer `wells` raises `ValueError` before anything is sent; it is not
         split, so a call never leaves part of the list unassigned. Call once
         per 100 ids. The per-type `delete_<type>_assignments_by_id` wrappers

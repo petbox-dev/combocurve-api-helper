@@ -138,7 +138,7 @@ class Scenarios(APIBase):
         """
         Returns the API url for the scenario's econ-model assignment grid
         (per-well assignments across every econ column / qualifier). The route's `wellId` filter takes
-        several values as repeated keys (a sequence value); verified live 2026-11-21 on dev: a comma-joined
+        several values as repeated keys (a sequence value); verified live 2026-11-21: a comma-joined
         `wellId` is a 400, 100 values are accepted and 101 are refused with a 400.
         """
         base_url = self.get_scenario_by_id_url(project_id, scenario_id)
@@ -323,7 +323,7 @@ class Scenarios(APIBase):
         Creates scenario combos for a specific project id and scenario id.
 
         Each entry of `data` is one saved combo: `savedName` and its `combos` (`comboName`, `selected`,
-        `qualifiers` of `assumption` + `qualifierName`). Rules the API docs do not state (dev, 2026-11-21):
+        `qualifiers` of `assumption` + `qualifierName`). Rules the API docs do not state (2026-11-21):
         at least one combo must have `selected: true` (`RequiredSelectedCombo`), and two combos that resolve
         to the same qualifiers are a duplicate (`ValidationError: Duplicate combo`) even under different
         names. A refused saved combo comes back as a per-record error in the 207 envelope, not as an
@@ -489,8 +489,8 @@ class Scenarios(APIBase):
         `{"econModel": <camelCase econ name>, "name": ...}`.
 
         A qualifier name is at most 16 characters (ComboCurve 48.1 applies the UI's naming rules; a
-        longer one is a per-record 400 `ValueError` in the 207 envelope, verified live 2026-12-08,
-        dev): check `failedCount`. The route takes at most 340 records per request, so a longer
+        longer one is a per-record 400 `ValueError` in the 207 envelope, verified live 2026-12-08):
+        check `failedCount`. The route takes at most 340 records per request, so a longer
         `data` is sent in requests of 340, one envelope per request.
 
         https://docs.api.combocurve.com/api/post-qualifiers-upsert
@@ -528,7 +528,7 @@ class Scenarios(APIBase):
         They go as one repeated query key per name (`qualifierNames=A&qualifierNames=B`). Until 3.3.x
         a comma-joined string was sent as one value, which the route reads as ONE name: with two or
         more names it answered 204 with `X-Delete-Count: 0` and deleted nothing (verified live
-        2026-12-08, dev; the repeated form deleted both). More than 20 names in either argument are
+        2026-12-08; the repeated form deleted both). More than 20 names in either argument are
         refused before sending: the route answers 400 above 20 since ComboCurve 48.1.
 
         https://docs.api.combocurve.com/api/delete-qualifiers-delete
@@ -569,7 +569,7 @@ class Scenarios(APIBase):
         `filters` take `model`, `qualifierName`, `wellId` and `incrementalIndex` (C# SDK docs). `wellId`
         may be a list, sent as repeated keys; a longer list than 100 is split into requests of 100 wells
         and the rows are combined in request order. Pages of 500 (the route's maximum `take`; its default
-        is 25) are followed to the end through the `Link` header. Verified live 2026-12-08 on dev: `take`
+        is 25) are followed to the end through the `Link` header. Verified live 2026-12-08: `take`
         and `skip` are honored (before 3.4.0 this docstring said they were ignored and the method read
         pages of 25), and `take=501` is a 400.
         """
@@ -771,7 +771,7 @@ class Scenarios(APIBase):
         several joined with `,` (kept for backward compatibility). Both are sent as one repeated
         `wells` key per id (`wells=a&wells=b`): the route answers a comma-joined value of two ids
         with 400 `RequestStructureError` (`` `a,b` is not a valid ObjectId ``) and removes nothing,
-        and removes both wells with the repeated keys (204); verified live 2026-11-21 (dev). Before
+        and removes both wells with the repeated keys (204); verified live 2026-11-21. Before
         this, the method sent the string as given, so a comma-joined list could not succeed.
 
         Refused with `ValueError` before anything is sent: an empty `wells` (string or sequence), a
@@ -779,8 +779,8 @@ class Scenarios(APIBase):
         an empty id. Each would send a blank well id. The whitespace around each id is stripped.
 
         At most 100 well ids per call: the route answers 101 with 400 `RequestStructureError`
-        (`` `[object Object]` is not a valid ObjectId ``) and 500 with 431 (verified live 2026-11-21,
-        dev). A longer `wells` raises `ValueError` before anything is sent; it is not split, so a call
+        (`` `[object Object]` is not a valid ObjectId ``) and 500 with 431 (verified live 2026-11-21).
+        A longer `wells` raises `ValueError` before anything is sent; it is not split, so a call
         never leaves part of the list removed. Call once per 100 ids.
 
         https://docs.api.combocurve.com/api/delete-scenario-wells-delete
@@ -1145,7 +1145,7 @@ class Scenarios(APIBase):
         (`QualifierNotFound`); `Default` is accepted in every column. Verified live 2026-11-13.
 
         Without `qualifierName` the read returns only the column's **active** qualifier (the one
-        selected in the UI), not every qualifier. Verified live 2026-11-13 (dev, forecast column):
+        selected in the UI), not every qualifier. Verified live 2026-11-13 (forecast column):
         with the table assigned in three qualifiers, it returned `Default` while `Default` was
         active and `Seller` after `Seller` was made active. Pass `qualifierName` to read a given
         qualifier.
@@ -1259,7 +1259,7 @@ class Scenarios(APIBase):
         `qualifier_name`; without it, in the active qualifier of each column.
 
         Returns the 207 envelope (`successCount`, `failedCount`, `results`), one result per well
-        (ComboCurve 48.1; verified live 2026-12-08, dev). A cleared well is
+        (ComboCurve 48.1; verified live 2026-12-08). A cleared well is
         `{"status": "Deleted", "code": 200, "id": ..., "cleared": [{"column": ..., "qualifierName": ...}]}`;
         a well that does not hold the table in the targeted qualifier is `code` 404
         (`LookupTableNotAssigned`); an id that is not a well is `code` 400. Check `failedCount`.

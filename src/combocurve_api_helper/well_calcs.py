@@ -3,10 +3,10 @@ from typing import Optional
 
 from .base import JOB_POLL_SECONDS, JOB_WAIT_TIMEOUT_SECONDS, APIBase, Item
 
-WELL_CALCS_RUN_LIMIT = 1000  # wells per run request: the route answers 400 above it (verified live 2026-12-08, dev)
+WELL_CALCS_RUN_LIMIT = 1000  # wells per run request: the route answers 400 above it (verified live 2026-12-08)
 
 # The `resolution` values the route accepts; its 400 for any other value lists exactly these four (verified live
-# 2026-12-08, dev). A body without `resolution` is accepted too: the server picks its default.
+# 2026-12-08). A body without `resolution` is accepted too: the server picks its default.
 WELL_CALCS_RESOLUTIONS = ('monthly_only', 'monthly_preference', 'daily_only', 'daily_preference')
 
 
@@ -26,7 +26,7 @@ class WellCalcs(APIBase):
     polled. One request is one job: more than 1,000 wells are refused with `ValueError` before anything is
     sent, and the list is never split into several jobs, so the caller decides how to batch.
 
-    The two scopes take different ids (verified live 2026-12-08, dev): the company route takes company well ids
+    The two scopes take different ids (verified live 2026-12-08): the company route takes company well ids
     and answers 400 `WellCalcsRunWellsNotFoundError` for a project well id; the project route takes the ids
     that `get_project_wells` returns and answers 400 for a company well id. The request is rejected without
     starting a run when any well is not of the scope.
@@ -85,7 +85,7 @@ class WellCalcs(APIBase):
         Starts one asynchronous well calcs run for company wells and returns `{"jobId": ...}` (202).
 
         `wells` is a sequence of company well ids: at most 1,000 (a 1,001st is a 400 from the route, verified
-        live 2026-12-08 on dev), all company wells (any other id is a 400 and no run starts). Refused locally
+        live 2026-12-08), all company wells (any other id is a 400 and no run starts). Refused locally
         before sending: an empty `wells`, an empty id, a bare `str`, more than 1,000 wells and a `resolution`
         outside `monthly_only`, `monthly_preference`, `daily_only` and `daily_preference`. The list is sent
         as ONE request, so one job; it is not split. `resolution` left as None sends none and the server
@@ -105,7 +105,7 @@ class WellCalcs(APIBase):
         """
         Returns the status of a company well calcs run started through the API: `jobId`, `status`, `progress`
         (0 to 100), `createdAt`, `startedAt`, `completedAt` and, when final, `result` (`wellCount`) or `error`.
-        Seen live 2026-12-08 on dev: `pending` (progress 0, no `completedAt`), then `successful` (progress
+        Seen live 2026-12-08: `pending` (progress 0, no `completedAt`), then `successful` (progress
         100, `result: {"wellCount": n}`); a run of one or two wells finished within about two seconds. A job id
         that is not a company run, a project run's included, answers 404 `WellCalcsRunNotFoundError`.
 
@@ -146,7 +146,7 @@ class WellCalcs(APIBase):
         """
         Starts one asynchronous well calcs run for wells of a project and returns `{"jobId": ...}` (202).
         `wells` are PROJECT well ids, the `id` values of `get_project_wells`; a company well id is a 400
-        `WellCalcsRunWellsNotFoundError` and no run starts (verified live 2026-12-08, dev). Same limit
+        `WellCalcsRunWellsNotFoundError` and no run starts (verified live 2026-12-08). Same limit
         (1,000), local refusals, single request and `resolution` as `post_well_calcs_run`. An unknown project
         answers 404.
 
@@ -162,7 +162,7 @@ class WellCalcs(APIBase):
     def get_project_well_calcs_run_status(self, project_id: str, job_id: str) -> Item:
         """
         Returns the status of a project well calcs run started through the API. Same shape and statuses as
-        `get_well_calcs_run_status`; seen live 2026-12-08 on dev: `successful`, progress 100, `result`
+        `get_well_calcs_run_status`; seen live 2026-12-08: `successful`, progress 100, `result`
         `{"wellCount": n}`.
 
         https://docs.api.combocurve.com/api/get-project-well-calcs-run-status

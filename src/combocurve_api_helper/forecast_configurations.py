@@ -131,7 +131,7 @@ class ForecastConfigurations(APIBase):
         the 207 envelope reports each record, so neither raises.
 
         The route refuses 101 ids, which the API docs do not state: 101 ids answered 500, and 500 ids answered
-        431 (the URL is too long) on dev, 2026-11-21; 100 is the cap the sibling repeated-filter routes were
+        431 (the URL is too long) on 2026-11-21; 100 is the cap the sibling repeated-filter routes were
         measured at, not measured on this route. A longer `ids` list is
         de-duplicated and sent in requests of 100, and the list holds one envelope per request. The
         requests are independent: a failed later request leaves the earlier deletes applied. An empty

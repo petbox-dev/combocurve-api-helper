@@ -6,11 +6,11 @@ from requests.structures import CaseInsensitiveDict
 
 from .base import APIBase, Item, ItemList, WriteResponse
 
-# The page size of the production-comment list routes. A larger `take` is accepted (1001 returned all 205 rows;
-# dev, 2026-11-22), so 200 is a choice, not the route's maximum; the next-page link reads the rest.
+# The page size of the production-comment list routes. A larger `take` is accepted (1001 returned all 205 rows,
+# 2026-11-22), so 200 is a choice, not the route's maximum; the next-page link reads the rest.
 GET_LIMIT = 200
 # The most records one POST, PUT or PATCH may carry: 201 records answer 400 `RecordCountError` ("split your data
-# in batches of at most 200 records") on each of the three verbs (dev, 2026-11-22). Writes are sent in batches of
+# in batches of at most 200 records") on each of the three verbs (2026-11-22). Writes are sent in batches of
 # this size.
 WRITE_LIMIT = 200
 
@@ -33,7 +33,7 @@ class ProductionComments(APIBase):
     `requests.HTTPError`; a HEAD has no body, so `count_*` shows only the 404. The comment-type routes answer
     on such a tenant.
 
-    Verified live on the dev tenant (2026-11-22, after ComboCurve enabled the feature there), in both scopes:
+    Verified live (2026-11-22, after ComboCurve enabled the feature), in both scopes:
     list, count, by id, POST, PUT, PATCH, and both deletes. What the documentation does not say:
 
     - A company comment must name a company well; a project well answers `WellNotFoundError` ("No well was
@@ -118,7 +118,7 @@ class ProductionComments(APIBase):
         a comment id or a well.
 
         The route takes either `id`, or `well` with both `startDate` and `endDate` (a delete by well with
-        either date missing answers 400 `RequiredFilterError`; dev, 2026-11-22). A DELETE with no filter is
+        either date missing answers 400 `RequiredFilterError`; 2026-11-22). A DELETE with no filter is
         refused here because the documentation names no behavior for it, and the plausible one is deleting
         every comment in scope. A date without `well` is refused for the same reason: it would apply to
         every well in scope. `id` and `well` together are refused too: the documentation describes them as
@@ -687,7 +687,7 @@ class ProductionComments(APIBase):
         Returns the company production comment type configuration: `{"productionCommentTypes": [...]}`,
         one `key` / `label` / `color` entry for each of the 15 keys `prod_comment_type_0` to
         `prod_comment_type_14`, in key order. This route answers on a tenant where production comments are
-        not enabled (verified live 2026-11-21 on dev).
+        not enabled (verified live 2026-11-21).
 
         https://docs.api.combocurve.com/api/get-production-comment-types
 
@@ -711,7 +711,7 @@ class ProductionComments(APIBase):
         entries; this method wraps it in the `{"productionCommentTypes": [...]}` body the route takes.
         Keys left out are unchanged.
 
-        Behavior verified live 2026-11-21 on dev, not stated in the documentation: each entry needs all of
+        Behavior verified live 2026-11-21, not stated in the documentation: each entry needs all of
         `key`, `label` and `color` (a missing one answers 400 `TypeError`); a key outside
         `prod_comment_type_0` to `prod_comment_type_14`, a repeated key, or any other field answers 400,
         and then nothing is applied. `color` is stored as given, not checked as a color. An empty list

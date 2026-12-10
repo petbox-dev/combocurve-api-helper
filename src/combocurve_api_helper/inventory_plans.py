@@ -83,8 +83,7 @@ class InventoryPlans(APIBase):
         no `cursor` is needed; the helper sends no `take` unless `filters` has one, because the route's
         maximum `take` is not documented. A `cursor` works only in the default order, and the API ignores
         it under another `sort`. Plans come back in the API's order (oldest first by default), not
-        re-sorted: the live key order of a plan was not verified (on 2026-12-08 the dev tenant answered 404
-        for every inventory route, and production answered this list with 200 but held no plans).
+        re-sorted: the live key order of a plan was not verified.
 
         https://docs.api.combocurve.com/api/get-project-inventory-plans
         """

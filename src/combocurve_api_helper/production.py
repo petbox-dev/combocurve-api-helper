@@ -288,7 +288,7 @@ class Production(APIBase):
         accepts at most 100 per request, so a longer list is split into requests of 100 wells
         and the rows are combined into one result, sorted by well then date. A comma-joined
         string is rejected by the API (400, not a valid ObjectId). The repeated-key list form
-        was verified live 2026-11-20 on dev, on a project with project-scoped rows.
+        was verified live 2026-11-20, on a project with project-scoped rows.
 
         Note: verified live 2026-09-07, this endpoint returned zero rows for every filter
         on a project whose wells were all company-scoped -- the production lived on the

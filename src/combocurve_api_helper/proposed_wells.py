@@ -16,12 +16,11 @@ class ProposedWells(APIBase):
     from `get_project_wells`), and a real well, a facility or another project's proposed well is not found.
     A plan holds at most 5,000 proposed wells. Project Custom Headers fields must be sent as strings.
 
-    **Not verified live.** On the dev tenant every inventory route answered 404 `NotFoundError` on 2026-12-08
-    (the list, the HEAD count, the plans route, in every dev project). Production answered the list and the
-    HEAD count with 200 the same day but held no proposed wells, so no other route of this module was
-    exercised against the live API. The behavior written here comes from the Postman collection and the
-    ComboCurve C# SDK documentation. The list is returned in API order, not sorted: its key order was not
-    observed.
+    **Not verified live.** On 2026-12-08 the inventory routes either answered 404 `NotFoundError` (the
+    list, the HEAD count, the plans route) or answered the list and the HEAD count with 200 but held no
+    proposed wells, so no other route of this module was exercised against the live API. The behavior
+    written here comes from the Postman collection and the ComboCurve C# SDK documentation. The list is
+    returned in API order, not sorted: its key order was not observed.
 
     The bulk writes answer 207 with one result per record (`status`, `code`, `id`, `chosenID`, `dataSource`,
     `createdAt`, `updatedAt`, `errors`); a refusal of one record (a different `planId`, a well whose promotion

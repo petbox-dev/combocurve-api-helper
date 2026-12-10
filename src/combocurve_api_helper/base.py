@@ -81,9 +81,9 @@ QueryFilters: TypeAlias = Mapping[str, Union[str, int, Sequence[str], None]]
 WellFilters: TypeAlias = QueryFilters
 
 # The most repeated `well` (or `wellId`) values one request takes on the production, forecast-output and
-# scenario model-assignment routes. Verified live 2026-11-20 on dev: 100 accepted, 101 refused with a 400.
+# scenario model-assignment routes. Verified live 2026-11-20: 100 accepted, 101 refused with a 400.
 # The `wells` filter of the scenario well-assignments DELETE and the econ-model unassign DELETE has the same
-# limit (verified live 2026-11-21 on dev: 100 -> 204, 101 -> 400 `RequestStructureError`
+# limit (verified live 2026-11-21: 100 -> 204, 101 -> 400 `RequestStructureError`
 # "`[object Object]` is not a valid ObjectId", 500 -> 431 at a 15.6k-character url).
 WELL_FILTER_LIMIT = 100
 

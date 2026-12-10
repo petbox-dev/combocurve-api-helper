@@ -4,7 +4,7 @@ from .base import APIBase, Item
 # The async export routes live under /v2 (every other route in this package is /v1);
 # their URLs use `APIBase.API_BASE_URL_V2`.
 #
-# Job statuses, seen live on dev 2026-11-22: the forecast kinds read `running` from the first poll, then
+# Job statuses, seen live 2026-11-22: the forecast kinds read `running` from the first poll, then
 # `successful`; the econ kinds go `pending` -> `complete`. Both waiting statuses are
 # `base.RUNNING_JOB_STATUSES`, so the `wait_for_export_*` methods use `APIBase._wait_for_job`. A failed
 # export, and a job id the server does not know, read as `failed` (HTTP 200, not 404).

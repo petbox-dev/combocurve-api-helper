@@ -137,7 +137,7 @@ class Projects(APIBase):
         """
         Deletes a specific project from its project id.
 
-        The route answers success with 204 and an empty body (dev, 2026-11-22), so this returns the response
+        The route answers success with 204 and an empty body (2026-11-22), so this returns the response
         headers, like the other deletes by id. Before this change it parsed the empty body and raised
         `JSONDecodeError` after the project was already deleted.
 

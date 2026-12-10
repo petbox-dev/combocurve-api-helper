@@ -211,7 +211,7 @@ class Directional(APIBase):
         list raises `ValueError` before anything is sent. `data` is sent in one request; the documentation
         states no record limit, and none was measured.
 
-        Verified live 2026-11-21 on dev: the well is found by `chosenID`, `dataSource` and `projectID`. A
+        Verified live 2026-11-21: the well is found by `chosenID`, `dataSource` and `projectID`. A
         well with no survey gets one (`status` `created`, `code` 201); a well that has one has it replaced
         (`updated`, 200; the arrays are the new ones, the survey id is kept). A record whose well is not
         found is `status` `Error`, `code` 404, `WellNotFound`, while the other records are applied. The
@@ -376,7 +376,7 @@ class Directional(APIBase):
         """
         Deletes a specific directional survey from its id, and returns the headers of the delete response.
 
-        The route answers a success with an empty body (verified live 2026-11-21 on dev). Through 3.2.0 this
+        The route answers a success with an empty body (verified live 2026-11-21). Through 3.2.0 this
         method returned the parsed body, so it raised `JSONDecodeError` after the survey was already deleted;
         it now returns the headers, like the other delete-by-id methods.
 

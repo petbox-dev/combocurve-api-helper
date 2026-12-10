@@ -40,7 +40,7 @@ class InventoryScenarios(APIBase):
     Econ model names in the assignment grid (`model`) and in a qualifier (`econModel`) are the camelCase
     form (`fluidModel`, `ownershipReversion`), as on regular scenarios.
 
-    These routes were not served by the dev tenant on 2026-12-08 (every one answered 404 "Not Found"), so
+    These routes have not been exercised against a live API, so
     nothing here is verified live; the behavior below is the Postman collection's and the release note's.
     """
 
@@ -464,7 +464,7 @@ class InventoryScenarios(APIBase):
         has an active qualifier.
 
         The same route on regular scenarios (`delete_scenario_lookup_table_assignment_by_id`) answers
-        this way, verified live 2026-12-08 on dev; a result is `{"status": "Deleted", "code": 200,
+        this way, verified live 2026-12-08; a result is `{"status": "Deleted", "code": 200,
         "id": ..., "cleared": [{"column": ..., "qualifierName": ...}]}`.
 
         An empty `well_ids`, an empty id, more than 500 ids, a blank `qualifier_name` or a blank
@@ -535,7 +535,7 @@ class InventoryScenarios(APIBase):
         `econ_names` (camelCase econ names). Each argument is a sequence of names, one name, or names
         joined with `,` (split here), sent as one repeated query key per name, as
         `delete_scenario_qualifiers` does: on regular scenarios a comma-joined value is read as one name
-        (verified live 2026-12-08, dev).
+        (verified live 2026-12-08).
 
         Refused with `ValueError` before any request: either argument empty or holding an empty name (a
         blank filter could widen the delete), and more than 20 names in either (the release note's limit;
