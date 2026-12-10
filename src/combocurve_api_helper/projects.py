@@ -133,11 +133,12 @@ class Projects(APIBase):
 
         return projects[0]
 
+    # Provenance: the 204 with an empty body was observed on 2026-11-22.
     def delete_project_by_id(self, id: str) -> CaseInsensitiveDict[str]:
         """
         Deletes a specific project from its project id.
 
-        The route answers success with 204 and an empty body (2026-11-22), so this returns the response
+        The route answers success with 204 and an empty body, so this returns the response
         headers, like the other deletes by id. Before this change it parsed the empty body and raised
         `JSONDecodeError` after the project was already deleted.
 

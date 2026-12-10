@@ -202,6 +202,8 @@ class Directional(APIBase):
 
         return self._send_for_item('post', url, data)
 
+    # Provenance: Verified live 2026-11-21: the well lookup by `chosenID`, `dataSource` and `projectID`, the `created` /
+    # `updated` / `WellNotFound` results, and the envelope had no `generalErrors` key when there were none.
     def post_directional_surveys_batch(self, data: ItemList) -> list[WriteResponse]:
         """
         Upserts several directional surveys in one request, one per well. Each record carries the same
@@ -211,11 +213,11 @@ class Directional(APIBase):
         list raises `ValueError` before anything is sent. `data` is sent in one request; the documentation
         states no record limit, and none was measured.
 
-        Verified live 2026-11-21: the well is found by `chosenID`, `dataSource` and `projectID`. A
-        well with no survey gets one (`status` `created`, `code` 201); a well that has one has it replaced
-        (`updated`, 200; the arrays are the new ones, the survey id is kept). A record whose well is not
-        found is `status` `Error`, `code` 404, `WellNotFound`, while the other records are applied. The
-        envelope had no `generalErrors` key when there were none.
+        The well is found by `chosenID`, `dataSource` and `projectID`. A well with no survey gets one
+        (`status` `created`, `code` 201); a well that has one has it replaced (`updated`, 200; the arrays are
+        the new ones, the survey id is kept). A record whose well is not found is `status` `Error`, `code`
+        404, `WellNotFound`, while the other records are applied. The envelope has no `generalErrors` key
+        when there are none.
 
         https://docs.api.combocurve.com/api/post-directional-surveys-batch
 
@@ -372,13 +374,14 @@ class Directional(APIBase):
 
         return self._send_for_item('put', url, data)
 
+    # Provenance: the empty success body was verified live 2026-11-21.
     def delete_directional_survey_by_id(self, directional_survey_id: str) -> CaseInsensitiveDict[str]:
         """
         Deletes a specific directional survey from its id, and returns the headers of the delete response.
 
-        The route answers a success with an empty body (verified live 2026-11-21). Through 3.2.0 this
-        method returned the parsed body, so it raised `JSONDecodeError` after the survey was already deleted;
-        it now returns the headers, like the other delete-by-id methods.
+        The route answers a success with an empty body. Through 3.2.0 this method returned the parsed body, so
+        it raised `JSONDecodeError` after the survey was already deleted; it now returns the headers, like the
+        other delete-by-id methods.
 
         https://docs.api.combocurve.com/api/delete-directional-surveys-by-id
         """

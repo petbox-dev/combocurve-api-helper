@@ -18,6 +18,8 @@ WRITE_LIMIT = 200
 _PRODUCTION_COMMENT_SORT_ORDER: Mapping[str, int] = MappingProxyType({'well': 0, 'startDate': 1, 'id': 2})
 
 
+# Provenance: verified live (2026-11-22, after ComboCurve enabled the feature), in both scopes: list, count, by id,
+# POST, PUT, PATCH, and both deletes. The "Route behavior" list is what the documentation does not say.
 class ProductionComments(APIBase):
     """
     Production comments: a note with a comment type on a date range of one well's production. A comment is
@@ -33,8 +35,7 @@ class ProductionComments(APIBase):
     `requests.HTTPError`; a HEAD has no body, so `count_*` shows only the 404. The comment-type routes answer
     on such a tenant.
 
-    Verified live (2026-11-22, after ComboCurve enabled the feature), in both scopes:
-    list, count, by id, POST, PUT, PATCH, and both deletes. What the documentation does not say:
+    Route behavior:
 
     - A company comment must name a company well; a project well answers `WellNotFoundError` ("No well was
       found with id ... in company scope") in the record's 207 result.
@@ -106,6 +107,7 @@ class ProductionComments(APIBase):
         write = {'post': self._post_items, 'put': self._put_items, 'patch': self._patch_items}[verb]
         return cast('list[WriteResponse]', write(self._comments_url(project_id), records, WRITE_LIMIT))
 
+    # Provenance: the 400 `RequiredFilterError` for a delete by well with either date missing was seen 2026-11-22.
     @staticmethod
     def _comment_delete_filters(
         production_comment_id: Optional[str],
@@ -117,12 +119,12 @@ class ProductionComments(APIBase):
         Build the query of a filtered production-comment DELETE, refusing any filter set that does not name
         a comment id or a well.
 
-        The route takes either `id`, or `well` with both `startDate` and `endDate` (a delete by well with
-        either date missing answers 400 `RequiredFilterError`; 2026-11-22). A DELETE with no filter is
-        refused here because the documentation names no behavior for it, and the plausible one is deleting
-        every comment in scope. A date without `well` is refused for the same reason: it would apply to
-        every well in scope. `id` and `well` together are refused too: the documentation describes them as
-        alternatives and names no behavior for the pair.
+        The route takes either `id`, or `well` with both `startDate` and `endDate` (a delete by well with either
+        date missing answers 400 `RequiredFilterError`). A DELETE with no filter is refused here because the
+        documentation names no behavior for it, and the plausible one is deleting every comment in scope. A date
+        without `well` is refused for the same reason: it would apply to every well in scope. `id` and `well`
+        together are refused too: the documentation describes them as alternatives and names no behavior for the
+        pair.
         """
         if production_comment_id and well_id:
             raise ValueError('pass production_comment_id or well_id, not both')
@@ -682,12 +684,14 @@ class ProductionComments(APIBase):
 
     # Production comment types
 
+    # Provenance: that this route answers on a tenant where production comments are not enabled was verified live
+    # 2026-11-21.
     def get_production_comment_types(self) -> Item:
         """
         Returns the company production comment type configuration: `{"productionCommentTypes": [...]}`,
         one `key` / `label` / `color` entry for each of the 15 keys `prod_comment_type_0` to
         `prod_comment_type_14`, in key order. This route answers on a tenant where production comments are
-        not enabled (verified live 2026-11-21).
+        not enabled.
 
         https://docs.api.combocurve.com/api/get-production-comment-types
 
@@ -704,6 +708,7 @@ class ProductionComments(APIBase):
         """
         return self._get_items(self.get_production_comment_types_url())[0]
 
+    # Provenance: behavior verified live 2026-11-21, not stated in the documentation.
     def patch_production_comment_types(self, comment_types: ItemList) -> Item:
         """
         Updates the label and color of the given production comment type keys, and returns the full
@@ -711,12 +716,11 @@ class ProductionComments(APIBase):
         entries; this method wraps it in the `{"productionCommentTypes": [...]}` body the route takes.
         Keys left out are unchanged.
 
-        Behavior verified live 2026-11-21, not stated in the documentation: each entry needs all of
-        `key`, `label` and `color` (a missing one answers 400 `TypeError`); a key outside
-        `prod_comment_type_0` to `prod_comment_type_14`, a repeated key, or any other field answers 400,
-        and then nothing is applied. `color` is stored as given, not checked as a color. An empty list
-        raises `ValueError` before anything is sent (the route answers 400 `RecordCountError`). A 4xx or
-        5xx response raises `requests.HTTPError`.
+        Each entry needs all of `key`, `label` and `color` (a missing one answers 400 `TypeError`); a key
+        outside `prod_comment_type_0` to `prod_comment_type_14`, a repeated key, or any other field answers 400,
+        and then nothing is applied. `color` is stored as given, not checked as a color. An empty list raises
+        `ValueError` before anything is sent (the route answers 400 `RecordCountError`). A 4xx or 5xx response
+        raises `requests.HTTPError`.
 
         https://docs.api.combocurve.com/api/patch-production-comment-types
 

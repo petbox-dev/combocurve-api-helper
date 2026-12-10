@@ -1,9 +1,9 @@
 """Pure conversions between ComboCurve's v1 and v2 type-curve payloads, and helpers that make a v2
 read body safe to write back. No network.
 
-Every function returns a new object and never changes its input. Behavior verified live on
-2026-11-05 is stated per function.
+Every function returns a new object and never changes its input.
 """
+# Provenance: behavior verified live on 2026-11-05; each function's record is in the `# Provenance:` comment above it.
 
 from __future__ import annotations
 
@@ -61,12 +61,13 @@ def _linear_slope_value(segment: Item) -> float | None:
     return (rate_end - rate_start) / days
 
 
+# Provenance: live 2026-11-05: `qStart 500`, `qEnd 400`, 364 days, `slope -1` stored `qEnd 136`.
 def fits_for_put(fits: Item) -> Item:
     """A v2 `GET /fits` body made safe for `PUT /fits`.
 
     v2 returns a `linear` segment's `slope` as its sign (-1/0/1) but reads `slope` on write as
     the value and ignores `qEnd`, so a read-back segment written verbatim stores a different
-    curve (live 2026-11-05: `qStart 500`, `qEnd 400`, 364 days, `slope -1` stored `qEnd 136`).
+    curve.
     This recomputes `slope = (qEnd - qStart) / days` on every `linear` segment in read form:
     `slope` is -1, 0 or 1 and `qEnd` is present, with both rates and both dates. A segment in
     write form (any other slope) keeps its slope even when it carries `qEnd`. The read-only
@@ -90,13 +91,14 @@ def fits_for_put(fits: Item) -> Item:
     return writable
 
 
+# Provenance: GET returned `aValue 1, bValue 0` on migrated curves and PUT refused them, live 2026-11-05; a read of all
+# 1,065 `1_to_1` segments on 2026-11-21 found none carrying them, so the drop is now a guard.
 def normalization_for_put(normalization: Item) -> Item:
     """A v2 `GET /normalization` body made acceptable to `PUT /normalization`.
 
-    Drops `aValue`/`bValue` on `1_to_1` segments (GET returned `aValue 1, bValue 0` on migrated
-    curves and PUT refused them, live 2026-11-05; a read of all 1,065 `1_to_1` segments on
-    2026-11-21 found none carrying them, so the drop is now a guard) and drops `xAxis` when
-    `customBasisKey` is set (documented: GET returns a composite ratio there that PUT refuses).
+    Drops `aValue`/`bValue` on `1_to_1` segments (PUT refuses them; GET returned them as
+    `aValue 1, bValue 0` on curves migrated from v1) and drops `xAxis` when `customBasisKey` is
+    set (documented: GET returns a composite ratio there that PUT refuses).
     """
     writable = copy.deepcopy(normalization)
     for phase in PHASES:
@@ -142,11 +144,12 @@ def _rate_fit_from_v1(phase_fit_v1: Item) -> Item | None:
     return phase_fit_v2 if len(phase_fit_v2) > 2 else None
 
 
+# Provenance: CC's migration wrote `eurPercentileMatched: false`, live 2026-11-05.
 def fits_from_v1(type_curve_v1: Item) -> Item:
     """The `fits` of a v1 type curve as a v2 `PUT /fits` body.
 
-    v1 `type` becomes `fitType`; `eurPercentileMatched` is `false` (CC's migration wrote `false`,
-    live 2026-11-05); `resolution`, `align`, `normalize`, `normalizations` and `regressionType` are
+    v1 `type` becomes `fitType`; `eurPercentileMatched` is `false` (CC's migration wrote `false`);
+    `resolution`, `align`, `normalize`, `normalizations` and `regressionType` are
     dropped (no v2 field; v2 rejects `regressionType`). A v1 ratio carries `basePhase` in each
     series, v2 one `ratio.basePhase`: the same value everywhere becomes that value, different values
     raise `ValueError`. A phase with no series (v1's stub for an unfitted phase) is left out. Accepts
@@ -214,11 +217,12 @@ def type_curve_to_v1(type_curve_v2: Item, fits_v2: Item) -> Item:
     return type_curve_v1
 
 
+# Provenance: live 2026-11-05: 200 monthly rows, 0 differences.
 def volumes_to_v1(volume_rows: ItemList) -> ItemList:
     """v2 volume rows in the v1 daily/monthly fit row shape.
 
     v2 leaves out a series with no fit and a phase with no fitted series; v1 returned `null` for
-    each. Values and dates are otherwise identical (live 2026-11-05: 200 monthly rows, 0 differences).
+    each. Values and dates are otherwise identical.
     """
     rows_v1: ItemList = []
     for row in volume_rows:
@@ -312,10 +316,11 @@ def lookup_table_to_v1(table: Item) -> Item:
     return table_v1
 
 
+# Provenance: seen 2026-11-05.
 def lookup_table_id_from_v1(lookup_table_id: str) -> str:
     """The v2 id CC gave a migrated v1 lookup table: the two 12-hex halves swapped.
 
-    Seen on 2 of 2 tables before the switch-over (2026-11-05); CC does not document it.
+    Seen on 2 of 2 tables before the switch-over; CC does not document it.
     """
     if not _OBJECT_ID.fullmatch(lookup_table_id):
         raise ValueError(f'{lookup_table_id!r} is not a 24-character hex ObjectId')
@@ -342,11 +347,11 @@ def _representative_phase_from_output(output: Item, excluded: bool, length: obje
     return phase_row
 
 
+# Provenance: verified against v1 on 2026-11-05 for `best` (3 wells x 3 phases, exact).
 def representative_well_from_v2(well_row: Item, outputs_by_phase: Mapping[str, Item], forecast_series: str) -> Item:
     """A v1 representative-well row from a v2 `/wells` row and that well's forecast outputs.
 
-    Verified against v1 on 2026-11-05 for `best` (3 wells x 3 phases, exact): `eur` = output
-    `<series>.eur / 1000`; `eurPll` = output `<series>.eur / perfLateralLength` (not divided by
+    `eur` = output `<series>.eur / 1000`; `eurPll` = output `<series>.eur / perfLateralLength` (not divided by
     1000; left out when the length is absent or zero); `forecastType` = `forecastType;forecastSubType`,
     plus `;basePhase` for a ratio output (`ratio.eur` is read). A phase with no output reads as v1
     gave it: `eur 0`, `eurPll 0`, `not_forecasted`, `hasForecast false`, `rep false`. `valid`,

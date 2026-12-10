@@ -31,13 +31,14 @@ def _custom_column_argument(custom_column: Optional[str], collection: Optional[s
 _VOLUME_SCOPE_FILTERS = ('project', 'forecast')
 
 
+# Provenance: the `well` filter rules were verified live 2026-11-20.
 def _require_volume_scope(filters: Optional[QueryFilters]) -> QueryFilters:
     """Return `filters` unchanged, or raise if it does not scope the volume query.
 
-    The scope is `project` or `forecast`. A `well` filter also needs `forecast`: verified live
-    2026-11-20, the API returns 400 for `well` alone and for `project` with `well`, and accepts
-    `well` with `forecast`. The list methods do not call this for the `project` scope without `forecast`;
-    with `well` they read it one forecast at a time, so there `well` with `project` is accepted.
+    The scope is `project` or `forecast`. A `well` filter also needs `forecast`: the API returns 400
+    for `well` alone and for `project` with `well`, and accepts `well` with `forecast`. The list methods
+    do not call this for the `project` scope without `forecast`; with `well` they read it one forecast at
+    a time, so there `well` with `project` is accepted.
     """
     if filters and filters.get('well') and not filters.get('forecast'):
         raise ValueError(
@@ -405,6 +406,7 @@ class Root(APIBase):
         _check_project_volume_rows(rows, project_id, expected_count, 'listing')
         return rows
 
+    # Provenance: the 400 for `well` with `project` was observed on 2026-12-08.
     def _get_project_root_volumes_per_forecast(
         self,
         build_url: Callable[[Optional[QueryFilters]], str],
@@ -413,7 +415,7 @@ class Root(APIBase):
     ) -> ItemList:
         """The rows of project `project_id`'s root volume listing for a `well` filter, read one forecast at a
         time (`filters` without `project`, plus each forecast), because the server refuses `well` with
-        `project` (400 "a single `forecast` filter must also be used", 2026-12-08). Checked for a repeated
+        `project` (400 "a single `forecast` filter must also be used"). Checked for a repeated
         (forecast, well) pair. Paging filters are refused: every forecast request would apply them on its
         own."""
         self._filter_value_batches(filters, 'well')  # refuses an empty `well` list before any request
@@ -440,6 +442,11 @@ class Root(APIBase):
         _check_project_volume_rows(rows, project_id, None, 'per-forecast read')
         return rows
 
+    # Provenance: the 400 `Unrecognized filter` for `sort` was observed on 2026-11-21. The 400 for `well` alone and for
+    # `project` with `well` was verified live 2026-11-20. The wrong rows of the project listing before 48.1 were
+    # observed on 2026-11-21. Since 48.1 it is exact (2026-12-08: projects of 216 to 24,798 monthly rows and 216 to
+    # 3,983 daily rows, no pair repeated or missing). The 400 "a single `forecast` filter must also be used" for
+    # `project` with `well` was observed on 2026-12-08.
     def get_root_forecast_daily_volumes(self, filters: Optional[QueryFilters] = None) -> ItemList:
         """
         Returns a list of daily volumes, one row per (forecast, well); each row's `forecast` field
@@ -448,19 +455,17 @@ class Root(APIBase):
         Scope: `filters` is REQUIRED here, unlike the other root list methods, and must carry `project`
         or `forecast`. The API rejects any other request with a ValidationError, so it is refused
         locally rather than sent. Accepted keys are `project`, `forecast`, `well`, `startDate`,
-        `endDate`, `skip` and `take`; `sort` is not accepted (400 `Unrecognized filter`, 2026-11-21).
+        `endDate`, `skip` and `take`; `sort` is not accepted (400 `Unrecognized filter`).
 
         `filters['well']` is accepted with `forecast`, and with `project` (read per forecast, below); the API
-        returns 400 for `well` alone and for `project` with `well` (verified live 2026-11-20), so `well`
-        alone is refused locally. It may be a list of well ids, sent as repeated `well` keys. The API accepts at
-        most 100 per request, so a longer list is split into requests of 100 wells and the volumes are combined
-        into one list.
+        returns 400 for `well` alone and for `project` with `well`, so `well` alone is refused locally. It may
+        be a list of well ids, sent as repeated `well` keys. The API accepts at most 100 per request, so a
+        longer list is split into requests of 100 wells and the volumes are combined into one list.
 
         `project` without `forecast` is read as the server's project listing, and checked. Until ComboCurve
         48.1 that listing returned wrong rows above one page of 200 while its count stayed right (repeated and
-        missing (forecast, well) pairs, or an early stop on a short page; 2026-11-21), and 3.3.0 and 3.3.1
-        read the project one forecast at a time instead. Since 48.1 it is exact (2026-12-08: projects of 216
-        to 24,798 monthly rows and 216 to 3,983 daily rows, no pair repeated or missing). The check stays: one
+        missing (forecast, well) pairs, or an early stop on a short page), and 3.3.0 and 3.3.1 read the
+        project one forecast at a time instead. Since 48.1 it is exact. The check stays: one
         HEAD `count_root_forecast_daily_volumes({'project': P})`, then `RuntimeError` when the row total differs
         from it or a (forecast, well) pair is read twice (the old defect repeated and dropped pairs at an equal
         total). The count is not sent, and the total not checked, when any filter other than `project`, `take`
@@ -468,7 +473,7 @@ class Root(APIBase):
         the collection documents no `cursor` for these routes.
 
         `project` with `well` is read one forecast at a time, because the server refuses that pair (400 "a
-        single `forecast` filter must also be used", 2026-12-08): the project's forecasts come from
+        single `forecast` filter must also be used"): the project's forecasts come from
         `Forecasts.get_forecasts(P)`, and each listing carries the caller's filters with `project` replaced by
         `forecast`. Those rows come grouped by forecast, in `get_forecasts` order. A repeated pair raises
         `RuntimeError`; `skip` (other than 0) and `cursor` are refused with `ValueError`, because each forecast
@@ -517,6 +522,7 @@ class Root(APIBase):
             self.get_root_forecast_daily_volumes_url, self.count_root_forecast_daily_volumes, filters
         )
 
+    # Provenance: the project count equals the sum of the per-forecast counts on every project, 2026-11-21.
     def count_root_forecast_daily_volumes(self, filters: Optional[QueryFilters] = None) -> int:
         """
         Returns the number of forecast daily-volume documents matching `filters`, from the
@@ -526,8 +532,7 @@ class Root(APIBase):
         For the count of one forecast by its path, use `Forecasts.count_forecast_daily_volumes`.
 
         With `project` alone the count is right and is not affected by the listing defect described in
-        `get_root_forecast_daily_volumes` (it equals the sum of the per-forecast counts on every project,
-        2026-11-21); that method sends this count to check its project read.
+        `get_root_forecast_daily_volumes`; that method sends this count to check its project read.
 
         https://docs.api.combocurve.com/api/head-root-forecast-daily-volumes
         """
@@ -535,6 +540,8 @@ class Root(APIBase):
             self.get_root_forecast_daily_volumes_url, _require_volume_scope(filters), 'well'
         )
 
+    # Provenance: the 400 `Unrecognized filter` for `sort` was observed on 2026-11-21. The 400 for `well` alone and for
+    # `project` with `well` was verified live 2026-11-20.
     def get_root_forecast_monthly_volumes(self, filters: Optional[QueryFilters] = None) -> ItemList:
         """
         Returns a list of monthly volumes, one row per (forecast, well); each row's `forecast` field
@@ -543,13 +550,12 @@ class Root(APIBase):
         Scope: `filters` is REQUIRED here, unlike the other root list methods, and must carry `project`
         or `forecast`. The API rejects any other request with a ValidationError, so it is refused
         locally rather than sent. Accepted keys are `project`, `forecast`, `well`, `startDate`,
-        `endDate`, `skip` and `take`; `sort` is not accepted (400 `Unrecognized filter`, 2026-11-21).
+        `endDate`, `skip` and `take`; `sort` is not accepted (400 `Unrecognized filter`).
 
         `filters['well']` is accepted with `forecast`, and with `project` (read per forecast, below); the API
-        returns 400 for `well` alone and for `project` with `well` (verified live 2026-11-20), so `well`
-        alone is refused locally. It may be a list of well ids, sent as repeated `well` keys. The API accepts at
-        most 100 per request, so a longer list is split into requests of 100 wells and the volumes are combined
-        into one list.
+        returns 400 for `well` alone and for `project` with `well`, so `well` alone is refused locally. It may
+        be a list of well ids, sent as repeated `well` keys. The API accepts at most 100 per request, so a
+        longer list is split into requests of 100 wells and the volumes are combined into one list.
 
         `project` without `forecast` is read as the server's project listing, and checked, exactly as in
         `get_root_forecast_daily_volumes` (with `count_root_forecast_monthly_volumes` as the count); `project`
@@ -598,6 +604,7 @@ class Root(APIBase):
             self.get_root_forecast_monthly_volumes_url, self.count_root_forecast_monthly_volumes, filters
         )
 
+    # Provenance: the project count equals the sum of the per-forecast counts on every project, 2026-11-21.
     def count_root_forecast_monthly_volumes(self, filters: Optional[QueryFilters] = None) -> int:
         """
         Returns the number of forecast monthly-volume documents matching `filters`, from the
@@ -607,8 +614,7 @@ class Root(APIBase):
         For the count of one forecast by its path, use `Forecasts.count_forecast_monthly_volumes`.
 
         With `project` alone the count is right and is not affected by the listing defect described in
-        `get_root_forecast_monthly_volumes` (it equals the sum of the per-forecast counts on every project,
-        2026-11-21); that method sends this count to check its project read.
+        `get_root_forecast_monthly_volumes`; that method sends this count to check its project read.
 
         https://docs.api.combocurve.com/api/head-root-forecast-monthly-volumes
         """
@@ -661,6 +667,8 @@ class Root(APIBase):
         collection: str,
     ) -> ItemList: ...
 
+    # Provenance: verified live: a project with no custom headers returns `[]`; a project with several returns one dict
+    # per header.
     def get_project_custom_columns(
         self,
         project_id: str,
@@ -681,10 +689,8 @@ class Root(APIBase):
         `collection=` call as deprecated. At run time a call with neither, or with both, raises
         `TypeError` before anything is sent, and `collection=` warns with `DeprecationWarning`.
 
-        The response is a list with one entry per project custom header -- 0 if the
-        project has none defined, or several for a project with multiple. Verified
-        live: a project with no custom headers returns `[]`; a project with several
-        returns one dict per header.
+        The response is a list with one entry per project custom header: `[]` if the
+        project has none defined, or one dict per header for a project with several.
 
         https://docs.api.combocurve.com/api/get-project-custom-columns
 

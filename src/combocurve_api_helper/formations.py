@@ -10,6 +10,8 @@ POINTS_GET_LIMIT = 10000  # the maximum of `take` on the formation points routes
 OVERLAP_HANDLING_VALUES = ('trim', 'keep')
 
 
+# Provenance: the final status `successful` of a good import, a few seconds after the PUT, was verified live 2026-11-21.
+# The asymmetry of the two scopes was verified live 2026-11-21.
 class Formations(APIBase):
     """
     Formations: named geological surfaces, each a set of points (`latitude`, `longitude`, `topTvd`
@@ -23,12 +25,11 @@ class Formations(APIBase):
     returns `{"jobId": ...}` at once (202), and the import runs after. Poll
     `get_company_formations_job` / `get_project_formations_job` with that id until `status` leaves
     `pending` and `running` (`wait_for_company_formations_job` / `wait_for_project_formations_job` do
-    that); the final status of a good import is `successful`, a few seconds after the PUT (verified
-    live 2026-11-21). There is no POST. A replace keeps the
+    that); the final status of a good import is `successful`. There is no POST. A replace keeps the
     formation's `id`, `enabled`, `maxDepth` and `maxThickness`; the PUT cannot set those three, so set
     them with `patch_*_formations` (by `id`) once the job has succeeded.
 
-    The two scopes are not symmetric (verified live 2026-11-21):
+    The two scopes are not symmetric:
 
     - The company list and count (`get_company_formations`, `count_company_formations`) cover every
       formation in the company, company and project scope alike; pass `{'scope': 'company'}` for the
@@ -320,16 +321,16 @@ class Formations(APIBase):
         """
         return self._get_items(self.get_company_formations_job_url(job_id))[0]
 
+    # Provenance: `successful` for a good import was seen live 2026-11-21. A small import finished a few seconds after
+    # the PUT (live 2026-11-21).
     def wait_for_company_formations_job(
         self, job_id: str, timeout_seconds: float = JOB_WAIT_TIMEOUT_SECONDS, poll_seconds: float = JOB_POLL_SECONDS
     ) -> Item:
         """
         Polls `get_company_formations_job` every `poll_seconds` until the job is no longer `pending` or
-        `running`, and returns it; check its `status` (`successful` for a good import, seen live
-        2026-11-21) and its `result`. Raises `TimeoutError` when it has not finished within
-        `timeout_seconds`. A small import finished a few seconds after the PUT (live 2026-11-21). Not an
-        API route: it calls the job route repeatedly. The company job route also reads a project import
-        job.
+        `running`, and returns it; check its `status` (`successful` for a good import) and its `result`.
+        Raises `TimeoutError` when it has not finished within `timeout_seconds`. Not an API route: it calls
+        the job route repeatedly. The company job route also reads a project import job.
         """
         return self._wait_for_job(
             lambda: self.get_company_formations_job(job_id), timeout_seconds, poll_seconds, f'formations job {job_id}'

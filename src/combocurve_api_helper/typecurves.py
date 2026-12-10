@@ -1,9 +1,10 @@
 """ComboCurve Type Curve 2.0: `/v2/projects/{projectId}/type-curves` and its lookup tables.
 
-ComboCurve turned the v1 type-curve routes off on 2026-11-07. Behavior verified live on
-2026-11-05 is noted per method. The deprecated v1 methods and v1-shaped inputs are handled in
-`type_curves_v1_compatibility.py`; payload conversions are in `type_curve_conversions.py`.
+ComboCurve turned the v1 type-curve routes off on 2026-11-07. The deprecated v1 methods and
+v1-shaped inputs are handled in `type_curves_v1_compatibility.py`; payload conversions are in
+`type_curve_conversions.py`.
 """
+# Provenance: behavior verified live on 2026-11-05; each method's record is in the `# Provenance:` comment above it.
 
 from __future__ import annotations
 
@@ -369,13 +370,14 @@ class TypeCurves(APIBase):
         url = self.get_type_curves_batch_url(project_id)
         return cast('list[WriteResponse]', self._patch_items(url, data, chunksize=TYPE_CURVE_BATCH_LIMIT))
 
+    # Provenance: the `404 TypeCurveV2NotFoundError` when nothing matches was seen live 2026-11-05.
     def delete_type_curves(
         self, project_id: str, name: str | None = None, id: str | None = None
     ) -> CaseInsensitiveDict[str]:
         """
         Deletes the type curves matching `name` or `id` (at least one is required), with their fits
         and normalization. Returns the response headers; 'X-Delete-Count' is the number deleted.
-        v2 answers `404 TypeCurveV2NotFoundError` when nothing matches (live 2026-11-05); that
+        v2 answers `404 TypeCurveV2NotFoundError` when nothing matches; that
         returns `X-Delete-Count: 0` here, as v1 did, rather than raising.
 
         https://docs.api.combocurve.com/api/delete-v2-type-curves
@@ -416,10 +418,11 @@ class TypeCurves(APIBase):
         """
         return self._request_one_item('get', self.get_type_curve_fits_url(project_id, type_curve_id, phases))
 
+    # Provenance: the delete of a stored phase left out of `data` was seen live 2026-11-05.
     def put_type_curve_fits(self, project_id: str, type_curve_id: str, data: Item) -> Item:
         """
         Replaces a type curve's fits with `data` and returns them as stored. A stored phase left
-        out of `data` is DELETED (live 2026-11-05). `regressionType` is rejected on a phase. A GET
+        out of `data` is DELETED. `regressionType` is rejected on a phase. A GET
         body is not safe verbatim: use `type_curve_conversions.fits_for_put` first, or a `linear`
         segment is stored with a different `qEnd`. The body is sent unchanged.
 
@@ -580,10 +583,11 @@ class TypeCurves(APIBase):
         """
         return self._count_items(self.get_type_curve_lookup_tables_url(project_id, filters))
 
+    # Provenance: the new id of a table migrated from v1 was seen live 2026-11-05.
     def get_type_curve_lookup_table_by_id(self, project_id: str, lookup_table_id: str) -> Item:
         """
-        Returns one type-curve lookup table. A table migrated from v1 has a new id (live
-        2026-11-05): the v1 id answers 404.
+        Returns one type-curve lookup table. A table migrated from v1 has a new id: the v1 id
+        answers 404.
 
         https://docs.api.combocurve.com/api/get-v2-type-curve-lookup-table-by-id
 
@@ -629,10 +633,11 @@ class TypeCurves(APIBase):
         url = self.get_type_curve_lookup_table_by_id_url(project_id, lookup_table_id)
         return self._request_one_item('get', url)
 
+    # Provenance: the `caseInsensitiveMatching` default of `true` was seen live 2026-11-05.
     def post_type_curve_lookup_table(self, project_id: str, data: Item) -> Item:
         """
         Creates one type-curve lookup table and returns it as stored. `caseInsensitiveMatching`
-        defaults to `true` when left out (live 2026-11-05).
+        defaults to `true` when left out.
 
         Since release 48.1 a lookup table with a missing or inapplicable normalization preset is rejected.
 

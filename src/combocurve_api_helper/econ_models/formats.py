@@ -43,12 +43,14 @@ def from_csv_date(s: str) -> str:
     return datetime.datetime.strptime(s, '%m/%d/%Y').date().isoformat()
 
 
+# Provenance: real CC exports have been observed to carry both spellings in the same column (CAPEX escalation-start
+# dates).
 def from_csv_date_flexible(s: str) -> str:
     """Parse a date cell that may be CC's canonical `MM/DD/YYYY` OR ISO `YYYY-MM-DD` to an
     ISO date string; '' for an empty or whitespace-only cell.
 
     A LIBERAL reader (`from_csv_date` is the strict `MM/DD/YYYY`-only one). Real CC exports
-    have been observed to carry BOTH spellings in the same column -- e.g. CAPEX
+    can carry BOTH spellings in the same column -- e.g. CAPEX
     escalation-start dates -- so a round-trip reader must not raise on either. The WRITE
     side stays canonical `MM/DD/YYYY` (`to_csv_date`); only reads are liberal.
     """
@@ -68,12 +70,14 @@ def from_csv_date_flexible(s: str) -> str:
 NULL_TEXTS = frozenset({'', 'nan', 'NaT', 'None'})
 
 
+# Provenance: the ISO dates of the forecast-parameters export surface were verified against a real CC 'Forecast
+# Parameters' UI export.
 def to_csv_iso_date(value: Any) -> str:
     """Format a forecast-export date as ISO `YYYY-MM-DD`, or '' for a null.
 
     The forecast-parameters export surface writes ISO dates, UNLIKE the econ-model
-    surface's `MM/DD/YYYY` (`to_csv_date` above) -- verified against a real CC 'Forecast
-    Parameters' UI export. Accepts a `datetime.date`/`datetime.datetime`, an ISO-8601
+    surface's `MM/DD/YYYY` (`to_csv_date` above). Accepts a `datetime.date`/`datetime.datetime`,
+    an ISO-8601
     string, or a null: `None`, `''`, or a value whose `str()` is 'NaT'/'nan'/'None' (the
     shapes a parquet-read null takes when the caller has not normalized it).
     """

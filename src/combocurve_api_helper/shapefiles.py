@@ -32,6 +32,8 @@ SHAPEFILE_LIST_SORT_ORDER: Mapping[str, int] = MappingProxyType({'name': 0, 'id'
 _PROJECT_ROUTE_REFUSED_KEYS = ('scope', 'projectIds')
 
 
+# Provenance: behavior verified live 2026-11-22 that the API docs do not state (the `name` filter, the import `jobId`
+# that equaled its `uploadId`, the polygon winding order, the zero features of a project copy).
 class Shapefiles(APIBase):
     """
     Map layers ("shapefiles"), at company scope (`/shapefiles`) and project scope
@@ -52,10 +54,10 @@ class Shapefiles(APIBase):
     a project route refuses. The public methods delegate to the private `_...` helpers, which take
     `project_id=None` for company scope.
 
-    Behavior verified live 2026-11-22 that the API docs do not state: a `name` filter is an exact,
-    case-sensitive match; the `jobId` of an import equaled its `uploadId` (the docs say not to rely on
-    it, and nothing here does); a polygon ring is stored in the opposite winding order to the one
-    sent; layers that came into a project with a project copy read back zero features through the API.
+    A `name` filter is an exact, case-sensitive match; the `jobId` of an import may equal its `uploadId`
+    (the docs say not to rely on it, and nothing here does); a polygon ring is stored in the opposite
+    winding order to the one sent; layers that came into a project with a project copy read back zero
+    features through the API.
     """
 
     ######
@@ -174,11 +176,12 @@ class Shapefiles(APIBase):
         if refused:
             raise ValueError(f'a project route sets the scope; remove {refused} or use the company route')
 
+    # Provenance: the 400 `RequiredFieldError` after the upload was reserved was verified live 2026-11-22.
     @staticmethod
     def _require_create_scope(project_id: Optional[str], data: Item) -> None:
         """Check a create body before sending: a project route refuses `scope` and `projectIds`; the company
         route requires `scope` (`company` or `project`), which the API otherwise refuses with 400
-        `RequiredFieldError` after the upload was reserved (verified live 2026-11-22)."""
+        `RequiredFieldError` after the upload was reserved."""
         if project_id is not None:
             Shapefiles._refuse_project_route_keys(data)
         elif data.get('scope') not in ('company', 'project'):
@@ -345,6 +348,7 @@ class Shapefiles(APIBase):
         """
         return self._get_items(self.get_company_shapefile_by_id_url(shapefile_id))[0]
 
+    # Provenance: the zero features of a layer from a project copy were verified live 2026-11-22.
     def get_company_shapefile_features(self, shapefile_id: str, filters: Optional[dict[str, str]] = None) -> ItemList:
         """
         Returns a layer's features as GeoJSON Features (WGS84), in their original order. A zip upload reads
@@ -352,7 +356,7 @@ class Shapefiles(APIBase):
         followed to the end; pass `skip` / `take` in `filters` to start later or page differently.
 
         A polygon ring reads back in the opposite winding order to the one written. A layer that came into
-        a project with a project copy reads back no features (verified live 2026-11-22).
+        a project with a project copy reads back no features.
 
         https://docs.api.combocurve.com/api/get-shapefile-features
 
@@ -367,15 +371,15 @@ class Shapefiles(APIBase):
         """
         return self._get_shapefile_features(None, shapefile_id, filters)
 
+    # Provenance: all four statuses were seen live 2026-11-22; the two `error` messages are ones seen live.
     def get_company_shapefile_job(self, job_id: str) -> Item:
         """
-        Returns the status of a shapefile upload or delete job, at either scope. `type` is `upload` or
-        `delete`; `status` is `pending`, `running`, `successful` or `failed` (all seen live 2026-11-22).
-        A finished job has `completedAt`. A successful upload's `result` has the new layer's `shapefileId`.
-        A failed job has no `result`; its `error` is a message string (seen: `Error uploading to Mapbox:
-        Unknown filetype` for an unreadable `.shp`, `... Invalid shapefile: invalid projection file` for a
-        bad `.prj`), and no layer is left behind. The import route accepts such a zip (202): only the job
-        reads the files. An unknown id answers 404.
+        Returns the status of a shapefile upload or delete job, at either scope. `type` is `upload` or `delete`;
+        `status` is `pending`, `running`, `successful` or `failed`. A finished job has `completedAt`. A
+        successful upload's `result` has the new layer's `shapefileId`. A failed job has no `result`; its
+        `error` is a message string (for example `Error uploading to Mapbox: Unknown filetype` for an unreadable
+        `.shp`, `... Invalid shapefile: invalid projection file` for a bad `.prj`), and no layer is left behind.
+        The import route accepts such a zip (202): only the job reads the files. An unknown id answers 404.
 
         https://docs.api.combocurve.com/api/get-shapefiles-job
 
@@ -394,15 +398,16 @@ class Shapefiles(APIBase):
         """
         return self._get_items(self.get_company_shapefile_job_url(job_id))[0]
 
+    # Provenance: an upload of a small layer took about 20 seconds, a failed upload about 10, a delete about 30 (live
+    # 2026-11-22).
     def wait_for_company_shapefile_job(
         self, job_id: str, timeout_seconds: float = JOB_WAIT_TIMEOUT_SECONDS, poll_seconds: float = JOB_POLL_SECONDS
     ) -> Item:
         """
         Polls `get_company_shapefile_job` every `poll_seconds` until the job is no longer `pending` or
         `running`, and returns it; check its `status`: a `failed` job is returned, not raised. Raises
-        `TimeoutError` when it has not finished within `timeout_seconds`. An upload of a small layer took
-        about 20 seconds, a failed upload about 10, a delete about 30 (live 2026-11-22).
-        Not an API route: it calls the job route repeatedly.
+        `TimeoutError` when it has not finished within `timeout_seconds`. Not an API route: it calls the job
+        route repeatedly.
         """
         return self._wait_for_shapefile_job(None, job_id, timeout_seconds, poll_seconds)
 
@@ -421,6 +426,8 @@ class Shapefiles(APIBase):
         """
         return self._send_for_item('delete', self.get_company_shapefile_by_id_url(shapefile_id))
 
+    # Provenance: the per-record 400 for a repeated id was verified live; the `scope` and `projectIds` rules were
+    # verified live 2026-11-22.
     def patch_company_shapefiles(self, data: Union[Item, ItemList]) -> list[WriteResponse]:
         """
         Updates layer metadata: `name`, `description`, `color`, `scope` and `projectIds`, by `id`. This is
@@ -428,12 +435,12 @@ class Shapefiles(APIBase):
         `data` is one record or a list of them, sent in one request; the response is 207 Multi-Status with
         a result per record.
 
-        Every record must carry an `id`, and an id may appear once: the API rejects a later record for a
-        layer already in the request (a per-record 400, verified live), so a repeated id raises
-        `ValueError` here before anything is sent.
+        Every record must carry an `id`, and an id may appear once: the API rejects a later record for a layer
+        already in the request (a per-record 400), so a repeated id raises `ValueError` here before anything is
+        sent.
 
-        `scope` and `projectIds` (verified live 2026-11-22; each refusal is a per-record 400 in the 207
-        body, and the layer is left unchanged):
+        `scope` and `projectIds` (each refusal is a per-record 400 in the 207 body, and the layer is left
+        unchanged):
 
         - `projectIds` replaces the layer's project list; it does not add to it. With `scope` `project` it
           moves a company layer into those projects; on a project layer it can be sent alone.
@@ -495,14 +502,15 @@ class Shapefiles(APIBase):
             raise ValueError(f'send one record per layer; repeated ids: {repeated}')
         return cast('list[WriteResponse]', self._patch_items(self.get_company_shapefiles_url(), records))
 
+    # Provenance: the 400 `RequiredFieldError` without `scope` was verified live 2026-11-22.
     def post_company_shapefiles(self, data: Item) -> Item:
         """
         Creates a map layer from a GeoJSON FeatureCollection (`name`, `type`, `features`, `scope`, and
         optional `description`, `color`, `projectIds`), asynchronously: the features are converted to a
         shapefile and imported like an uploaded zip. Returns the job (`jobId`); poll it with
         `get_company_shapefile_job` or `wait_for_company_shapefile_job`. `scope` (`company` or `project`)
-        is required on this route: without it the API answers 400 `RequiredFieldError` (verified live
-        2026-11-22), so a missing or other `scope` raises `ValueError` before anything is sent.
+        is required on this route: without it the API answers 400 `RequiredFieldError`, so a missing or
+        other `scope` raises `ValueError` before anything is sent.
 
         A name already in use where the layer would appear answers 409 with the existing layer's id as
         `conflictingId` in the error details; a clash with a heatmap layer answers 409 without it.
@@ -565,19 +573,20 @@ class Shapefiles(APIBase):
         """
         return self._post_shapefile_upload(None, content_type)
 
+    # Provenance: the 400 `RequiredFieldError` without `scope` was verified live 2026-11-22; the 404 for an upload
+    # reserved through a project route was verified live.
     def post_company_shapefile_upload_import(self, upload_id: str, data: Item) -> Item:
         """
         Step 3: imports an uploaded zip as a map layer, asynchronously. `data` takes `name`, `scope`, and
-        optional `description`, `color` and `projectIds`. `scope` (`company` or `project`) is required:
-        without it the API answers 400 `RequiredFieldError` (verified live 2026-11-22), so a missing or other
-        `scope` raises `ValueError` before anything is sent. Answers 202 with the
-        job (`jobId`); poll that id, not the upload id. The zip is checked first (400 if it is not a
-        shapefile zip), but its files are read only by the job, which ends `failed` for an unreadable
-        `.shp` or `.prj` (see `get_company_shapefile_job`). A layer created without `description` or
-        `color` reads back `""` and `#a0a0a0`; a company layer's `projectIds` reads back `[]`.
+        optional `description`, `color` and `projectIds`. `scope` (`company` or `project`) is required: without
+        it the API answers 400 `RequiredFieldError`, so a missing or other `scope` raises `ValueError` before
+        anything is sent. Answers 202 with the job (`jobId`); poll that id, not the upload id. The zip is
+        checked first (400 if it is not a shapefile zip), but its files are read only by the job, which ends
+        `failed` for an unreadable `.shp` or `.prj` (see `get_company_shapefile_job`). A layer created without
+        `description` or `color` reads back `""` and `#a0a0a0`; a company layer's `projectIds` reads back `[]`.
 
         An upload is imported once: a repeat answers 409 with the original `jobId` in the error details. An
-        upload reserved through a project route answers 404 here (verified live).
+        upload reserved through a project route answers 404 here.
 
         https://docs.api.combocurve.com/api/post-shapefiles-upload-import
 
@@ -599,6 +608,8 @@ class Shapefiles(APIBase):
         """
         return self._post_shapefile_upload_import(None, upload_id, data)
 
+    # Provenance: verified live 2026-11-22: the import answers 400 without `scope`, one upload with `scope` `project`
+    # and `projectIds` lands in several projects, and a `failed` job's `error` says why.
     def upload_company_shapefile(
         self,
         zip_file: Union[str, Path, bytes],
@@ -610,16 +621,14 @@ class Shapefiles(APIBase):
         Uploads a shapefile zip as a map layer on the company route and returns the new layer's metadata.
         `zip_file` is the zip's path or its bytes; `data` is the step-3 body (`name`, `scope`, and optional
         `description`, `color`, `projectIds`). `scope` (`company` or `project`) is required: the import
-        answers 400 without it (verified live 2026-11-22), so a missing or other `scope` raises `ValueError`
-        before step 1, and no upload is reserved. With `scope` `project` and `projectIds`, one upload lands in
-        several projects (verified live 2026-11-22).
+        answers 400 without it, so a missing or other `scope` raises `ValueError` before step 1, and no
+        upload is reserved. With `scope` `project` and `projectIds`, one upload lands in several projects.
 
         Runs `post_company_shapefile_upload`, `put_shapefile_upload_file`,
-        `post_company_shapefile_upload_import` and `wait_for_company_shapefile_job`, then reads the layer.
-        The zip is checked (one `.shp` with its `.shx` and `.dbf`, at most 260 MB) before anything is
-        sent. Raises `RuntimeError` when the job ends in any status but `successful`, with the job read in
-        the message (a `failed` job's `error` says why; verified live 2026-11-22), and `TimeoutError` when
-        it has not ended within `timeout_seconds`.
+        `post_company_shapefile_upload_import` and `wait_for_company_shapefile_job`, then reads the layer. The
+        zip is checked (one `.shp` with its `.shx` and `.dbf`, at most 260 MB) before anything is sent. Raises
+        `RuntimeError` when the job ends in any status but `successful`, with the job read in the message (a
+        `failed` job's `error` says why), and `TimeoutError` when it has not ended within `timeout_seconds`.
         """
         return self._upload_shapefile(None, zip_file, data, timeout_seconds, poll_seconds)
 
@@ -752,13 +761,14 @@ class Shapefiles(APIBase):
         """
         return self._get_items(self.get_project_shapefile_by_id_url(project_id, shapefile_id))[0]
 
+    # Provenance: the behaviors of `get_company_shapefile_features` were seen live.
     def get_project_shapefile_features(
         self, project_id: str, shapefile_id: str, filters: Optional[dict[str, str]] = None
     ) -> ItemList:
         """
         Returns one of a project's layer features as GeoJSON Features (WGS84), in their original order.
         Pages of 200 (the route's maximum `take`) are followed to the end; see
-        `get_company_shapefile_features` for the behaviors seen live.
+        `get_company_shapefile_features` for how features read back.
 
         https://docs.api.combocurve.com/api/get-project-shapefile-features
 
@@ -809,6 +819,7 @@ class Shapefiles(APIBase):
         """
         return self._wait_for_shapefile_job(project_id, job_id, timeout_seconds, poll_seconds)
 
+    # Provenance: both responses (unlinked and deleted) were verified live 2026-11-22.
     def delete_project_shapefile_by_id(self, project_id: str, shapefile_id: str) -> Item:
         """
         Removes a layer from this project. A layer other projects also use is only unlinked from this one:
@@ -816,7 +827,7 @@ class Shapefiles(APIBase):
         then answers 404 on this project's routes and is still readable in the remaining projects. A layer
         whose last project is this one is deleted asynchronously: the response (202) is `{"jobId": ...}`;
         poll it with `get_project_shapefile_job` or `wait_for_project_shapefile_job`. Check for `jobId` to
-        tell the two apart (both verified live 2026-11-22).
+        tell the two apart.
 
         https://docs.api.combocurve.com/api/delete-project-shapefile-by-id
 
@@ -890,11 +901,12 @@ class Shapefiles(APIBase):
         """
         return self._post_shapefile_upload(project_id, content_type)
 
+    # Provenance: the 400 `FieldNameError` for `scope` or `projectIds` was verified live.
     def post_project_shapefile_upload_import(self, project_id: str, upload_id: str, data: Item) -> Item:
         """
         Step 3, into this project. Same as `post_company_shapefile_upload_import`; `data` takes `name`,
         `description` and `color`. `scope` or `projectIds` raises `ValueError` before sending (the API
-        answers 400 `FieldNameError`, verified live).
+        answers 400 `FieldNameError`).
 
         https://docs.api.combocurve.com/api/post-project-shapefiles-upload-import
 

@@ -442,6 +442,8 @@ class InventoryScenarios(APIBase):
         )
         return self._get_items(url)
 
+    # Provenance: the regular-scenario route (`delete_scenario_lookup_table_assignment_by_id`) answering this way was
+    # verified live 2026-12-08.
     def delete_inventory_scenario_lookup_table_assignment_by_id(
         self,
         project_id: str,
@@ -464,7 +466,7 @@ class InventoryScenarios(APIBase):
         has an active qualifier.
 
         The same route on regular scenarios (`delete_scenario_lookup_table_assignment_by_id`) answers
-        this way, verified live 2026-12-08; a result is `{"status": "Deleted", "code": 200,
+        this way; a result is `{"status": "Deleted", "code": 200,
         "id": ..., "cleared": [{"column": ..., "qualifierName": ...}]}`.
 
         An empty `well_ids`, an empty id, more than 500 ids, a blank `qualifier_name` or a blank
@@ -523,6 +525,7 @@ class InventoryScenarios(APIBase):
         url = self.get_inventory_scenario_qualifiers_url(project_id, scenario_id)
         return cast('list[WriteResponse]', self._put_items(url, data))
 
+    # Provenance: on regular scenarios a comma-joined value read as one name, verified live 2026-12-08.
     def delete_inventory_scenario_qualifiers(
         self,
         project_id: str,
@@ -534,8 +537,8 @@ class InventoryScenarios(APIBase):
         Deletes qualifiers of an inventory scenario: each name of `qualifier_names` in each column of
         `econ_names` (camelCase econ names). Each argument is a sequence of names, one name, or names
         joined with `,` (split here), sent as one repeated query key per name, as
-        `delete_scenario_qualifiers` does: on regular scenarios a comma-joined value is read as one name
-        (verified live 2026-12-08).
+        `delete_scenario_qualifiers` does: on regular scenarios a comma-joined value is read as one
+        name.
 
         Refused with `ValueError` before any request: either argument empty or holding an empty name (a
         blank filter could widen the delete), and more than 20 names in either (the release note's limit;

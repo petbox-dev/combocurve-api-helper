@@ -9,21 +9,24 @@ the spelling downstream ARIES tooling reads.
 This is a ONE-WAY converter (export -> CSV); it reuses `RowWriter` for the file-level write
 plumbing but is NOT an `EconModelMapper` (no round-trip inverse, a collection+join input
 rather than a single model, no Model-Name grouping, and ISO dates rather than the econ
-surface's `MM/DD/YYYY`). The value spellings below were verified against a real UI export:
-`Phase` (Oil/Gas/Water), `Type` (Rate/Ratio), `Base Phase`, `Segment Type`
-(arps/arps_modified/arps_inc/shut_in/flat/...) and `Series` (best) are the SAME strings on
-both surfaces, so they pass through unchanged -- no remap was needed.
+surface's `MM/DD/YYYY`). The value spellings `Phase` (Oil/Gas/Water), `Type` (Rate/Ratio),
+`Base Phase`, `Segment Type` (arps/arps_modified/arps_inc/shut_in/flat/...) and `Series` (best)
+are the SAME strings on both surfaces, so they pass through unchanged -- no remap was needed.
 
 The reader matches the unit-bearing columns by SUBSTRING ('q Start', 'Di Eff-Sec'), so the
 `(BBL/D, MCF/D, BBL/MCF, MCF/BBL)` label is a fixed, non-load-bearing header (it is NOT
-per-phase), copied verbatim from a real export.
+per-phase), spelled as a CC export writes it.
 
-The 21 snake_case input keys this converter reads were verified against a real
-forecast-parameters parquet export (2026-09-04): the parquet carries ~61 columns and all 21
-read keys are present with the exact spellings used below; the other ~40 (project/forecast
-metadata, eur, cum, ...) are ignored. `test_extra_export_columns_are_ignored` pins that a
-real-shaped row is handled and the extras are dropped.
+The converter reads 21 snake_case keys of the export, with the exact spellings used below; the
+other columns (project/forecast metadata, eur, cum, ...) are ignored.
+`test_extra_export_columns_are_ignored` pins that a real-shaped row is handled and the extras
+are dropped.
 """
+
+# Provenance: the value spellings above were verified against a real UI export, and the q-column unit label was copied
+# verbatim from a real export. The 21 snake_case input keys this converter reads were verified against a real
+# forecast-parameters parquet export (2026-09-04): the parquet carries ~61 columns and all 21 read keys are present with
+# the exact spellings used below; the other ~40 (project/forecast metadata, eur, cum, ...) are ignored.
 
 import os
 from collections.abc import Callable

@@ -394,12 +394,13 @@ def get_next_page_url(response_headers: Mapping[str, str]) -> str | None:
     return None
 
 
+# Provenance: the internal Cloud Run host in `Link` was verified 2026-10-27.
 def _next_page_url_on_request_origin(response_headers: Mapping[str, str], request_url: str) -> str | None:
     """The next-page url with the scheme and host of `request_url`; only its path and query come from
     the `Link` header.
 
     The OAuth (v2) backend writes its internal Cloud Run host into `Link`
-    (`https://external-api-<n>.us-central1.run.app/v1/...`, verified 2026-10-27), not
+    (`https://external-api-<n>.us-central1.run.app/v1/...`), not
     `api.combocurve.com`. Following it as given answers 401, and it sends the bearer token and API key to
     a host taken from a response header. The same path and query on the request's own host answer 200.
     """

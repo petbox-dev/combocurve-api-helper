@@ -13,6 +13,7 @@ PUT_LIMIT = 20_000
 PATCH_LIMIT = 20_000
 
 
+# Provenance: the 400 for a body was verified live 2026-08-06 against a project monthly delete.
 def _delete_filters(
     well_id: str,
     start_date: Optional[str],
@@ -22,7 +23,7 @@ def _delete_filters(
 
     The production delete endpoints take `well`, `startDate` and `endDate` as
     **query parameters**, not as a request body -- sending them as a body returns
-    `400 Bad Request` (verified live 2026-08-06 against a project monthly delete).
+    `400 Bad Request`.
 
     `well` is REQUIRED and the dates are optional. Both published sources agree:
     the OpenAPI spec marks `well` `required: true` on all four delete routes, and
@@ -280,6 +281,9 @@ class Production(APIBase):
         url = self.get_company_daily_productions_url(_delete_filters(well_id, start_date, end_date))
         return self._delete_headers(url)
 
+    # Provenance: the repeated-key list form was verified live 2026-11-20, on a project with project-scoped rows.
+    # Verified live 2026-09-07, this endpoint returned zero rows for every filter on a project whose wells were all
+    # company-scoped.
     def get_project_monthly_productions(self, project_id: str, filters: Optional[QueryFilters] = None) -> ItemList:
         """
         Returns a list of monthly production items for a specific project id.
@@ -287,14 +291,12 @@ class Production(APIBase):
         `filters['well']` may be a list of well ids, sent as repeated `well` keys. The API
         accepts at most 100 per request, so a longer list is split into requests of 100 wells
         and the rows are combined into one result, sorted by well then date. A comma-joined
-        string is rejected by the API (400, not a valid ObjectId). The repeated-key list form
-        was verified live 2026-11-20, on a project with project-scoped rows.
+        string is rejected by the API (400, not a valid ObjectId).
 
-        Note: verified live 2026-09-07, this endpoint returned zero rows for every filter
-        on a project whose wells were all company-scoped -- the production lived on the
-        company endpoint (`get_company_monthly_productions`), not the project one. If a
-        project returns nothing here, read production from the company endpoint instead of
-        looping per well.
+        Note: this endpoint returns zero rows for every filter on a project whose wells are
+        all company-scoped -- the production lives on the company endpoint
+        (`get_company_monthly_productions`), not the project one. If a project returns
+        nothing here, read production from the company endpoint instead of looping per well.
 
         https://docs.api.combocurve.com/api/get-projects-monthly-productions
         """
@@ -398,6 +400,8 @@ class Production(APIBase):
         url = self.get_project_monthly_productions_url(project_id, _delete_filters(well_id, start_date, end_date))
         return self._delete_headers(url)
 
+    # Provenance: verified live 2026-09-07, this endpoint returned zero rows for every filter on a project whose wells
+    # were all company-scoped.
     def get_project_daily_productions(self, project_id: str, filters: Optional[QueryFilters] = None) -> ItemList:
         """
         Returns a list of daily production items for a specific project id.
@@ -407,11 +411,10 @@ class Production(APIBase):
         and the rows are combined into one result, sorted by well then date. A comma-joined
         string is rejected by the API (400, not a valid ObjectId).
 
-        Note: verified live 2026-09-07, this endpoint returned zero rows for every filter
-        on a project whose wells were all company-scoped -- the production lived on the
-        company endpoint (`get_company_daily_productions`), not the project one. If a
-        project returns nothing here, read production from the company endpoint instead of
-        looping per well.
+        Note: this endpoint returns zero rows for every filter on a project whose wells are
+        all company-scoped -- the production lives on the company endpoint
+        (`get_company_daily_productions`), not the project one. If a project returns nothing
+        here, read production from the company endpoint instead of looping per well.
 
         https://docs.api.combocurve.com/api/get-projects-daily-productions
         """

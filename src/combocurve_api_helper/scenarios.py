@@ -132,14 +132,15 @@ class Scenarios(APIBase):
         url += self._build_params_string(filters)
         return url
 
+    # Provenance: the `wellId` rules were verified live 2026-11-21.
     def get_scenario_econ_model_assignments_url(
         self, project_id: str, scenario_id: str, filters: Optional[QueryFilters] = None
     ) -> str:
         """
         Returns the API url for the scenario's econ-model assignment grid
         (per-well assignments across every econ column / qualifier). The route's `wellId` filter takes
-        several values as repeated keys (a sequence value); verified live 2026-11-21: a comma-joined
-        `wellId` is a 400, 100 values are accepted and 101 are refused with a 400.
+        several values as repeated keys (a sequence value): a comma-joined `wellId` is a 400, 100 values
+        are accepted and 101 are refused with a 400.
         """
         base_url = self.get_scenario_by_id_url(project_id, scenario_id)
         url = f'{base_url}/assignments/econ-models'
@@ -318,17 +319,18 @@ class Scenarios(APIBase):
         """
         return self._count_items(self.get_scenario_combos_url(project_id, scenario_id, filters))
 
+    # Provenance: rules the API docs do not state (2026-11-21).
     def post_scenario_combos(self, project_id: str, scenario_id: str, data: ItemList) -> list[WriteResponse]:
         """
         Creates scenario combos for a specific project id and scenario id.
 
         Each entry of `data` is one saved combo: `savedName` and its `combos` (`comboName`, `selected`,
-        `qualifiers` of `assumption` + `qualifierName`). Rules the API docs do not state (2026-11-21):
-        at least one combo must have `selected: true` (`RequiredSelectedCombo`), and two combos that resolve
-        to the same qualifiers are a duplicate (`ValidationError: Duplicate combo`) even under different
-        names. A refused saved combo comes back as a per-record error in the 207 envelope, not as an
-        exception, and nothing of it is written. The route takes at most 500 saved combos per request
-        (ComboCurve 48.1), so a longer `data` is sent in requests of 500, one envelope per request.
+        `qualifiers` of `assumption` + `qualifierName`). At least one combo must have `selected: true`
+        (`RequiredSelectedCombo`), and two combos that resolve to the same qualifiers are a duplicate
+        (`ValidationError: Duplicate combo`) even under different names. A refused saved combo comes back
+        as a per-record error in the 207 envelope, not as an exception, and nothing of it is written. The
+        route takes at most 500 saved combos per request (ComboCurve 48.1), so a longer `data` is sent in
+        requests of 500, one envelope per request.
 
         https://docs.api.combocurve.com/api/post-scenario-combos-upsert
 
@@ -433,6 +435,7 @@ class Scenarios(APIBase):
 
         return scenarios
 
+    # Provenance: the `comboIds` behavior was verified live 2026-11-12.
     def delete_scenario_combo(
         self,
         project_id: str,
@@ -446,7 +449,7 @@ class Scenarios(APIBase):
         them, delete the saved combo or replace its combos with `put_scenario_combos`.
 
         `combo_ids` are the `id` values of the combos in `get_scenario_combos`, sent as a repeated
-        `comboIds` key (`?comboIds=a&comboIds=b`). Verified live 2026-11-12: a comma-joined value
+        `comboIds` key (`?comboIds=a&comboIds=b`). A comma-joined value
         answers 400 (`... is not a valid ObjectId`), an id of another saved combo answers 400, and
         `comboName` (in the "Scenario Combos Overview" docs page) answers 400 `Unrecognized field`.
         More than 100 `combo_ids` are refused before sending (the route's cap, C# SDK docs).
@@ -483,13 +486,14 @@ class Scenarios(APIBase):
 
         return qualifiers[0]
 
+    # Provenance: the per-record 400 for a longer name was verified live 2026-12-08.
     def post_scenario_qualifiers(self, project_id: str, scenario_id: str, data: ItemList) -> list[WriteResponse]:
         """
         Creates scenario qualifiers for a specific project id and scenario id. Each record is
         `{"econModel": <camelCase econ name>, "name": ...}`.
 
         A qualifier name is at most 16 characters (ComboCurve 48.1 applies the UI's naming rules; a
-        longer one is a per-record 400 `ValueError` in the 207 envelope, verified live 2026-12-08):
+        longer one is a per-record 400 `ValueError` in the 207 envelope):
         check `failedCount`. The route takes at most 340 records per request, so a longer
         `data` is sent in requests of 340, one envelope per request.
 
@@ -513,6 +517,7 @@ class Scenarios(APIBase):
 
         return scenarios
 
+    # Provenance: the comma-joined behavior was verified live 2026-12-08; the repeated form deleted both.
     def delete_scenario_qualifiers(
         self,
         project_id: str,
@@ -527,9 +532,8 @@ class Scenarios(APIBase):
         Each argument is a sequence of names, or one name, or names joined with `,` (split here).
         They go as one repeated query key per name (`qualifierNames=A&qualifierNames=B`). Until 3.3.x
         a comma-joined string was sent as one value, which the route reads as ONE name: with two or
-        more names it answered 204 with `X-Delete-Count: 0` and deleted nothing (verified live
-        2026-12-08; the repeated form deleted both). More than 20 names in either argument are
-        refused before sending: the route answers 400 above 20 since ComboCurve 48.1.
+        more names it answered 204 with `X-Delete-Count: 0` and deleted nothing. More than 20 names in
+        either argument are refused before sending: the route answers 400 above 20 since ComboCurve 48.1.
 
         https://docs.api.combocurve.com/api/delete-qualifiers-delete
 
@@ -552,6 +556,7 @@ class Scenarios(APIBase):
         url = self.get_scenario_wells_url(project_id, scenario_id)
         return self._get_items(url)
 
+    # Provenance: the `take` and `skip` behavior was verified live 2026-12-08.
     def get_scenario_econ_model_assignments(
         self, project_id: str, scenario_id: str, filters: Optional[QueryFilters] = None
     ) -> ItemList:
@@ -569,7 +574,7 @@ class Scenarios(APIBase):
         `filters` take `model`, `qualifierName`, `wellId` and `incrementalIndex` (C# SDK docs). `wellId`
         may be a list, sent as repeated keys; a longer list than 100 is split into requests of 100 wells
         and the rows are combined in request order. Pages of 500 (the route's maximum `take`; its default
-        is 25) are followed to the end through the `Link` header. Verified live 2026-12-08: `take`
+        is 25) are followed to the end through the `Link` header. `take`
         and `skip` are honored (before 3.4.0 this docstring said they were ignored and the method read
         pages of 25), and `take=501` is a 400.
         """
@@ -763,6 +768,8 @@ class Scenarios(APIBase):
 
         return scenarios
 
+    # Provenance: the comma-joined 400 and the repeated-key 204 were verified live 2026-11-21. The 400 for 101 ids and
+    # the 431 for 500 were verified live 2026-11-21.
     def delete_scenario_wells(
         self, project_id: str, scenario_id: str, wells: Union[str, Sequence[str]]
     ) -> CaseInsensitiveDict[str]:
@@ -771,15 +778,15 @@ class Scenarios(APIBase):
         several joined with `,` (kept for backward compatibility). Both are sent as one repeated
         `wells` key per id (`wells=a&wells=b`): the route answers a comma-joined value of two ids
         with 400 `RequestStructureError` (`` `a,b` is not a valid ObjectId ``) and removes nothing,
-        and removes both wells with the repeated keys (204); verified live 2026-11-21. Before
-        this, the method sent the string as given, so a comma-joined list could not succeed.
+        and removes both wells with the repeated keys (204). Before this, the method sent the string as
+        given, so a comma-joined list could not succeed.
 
         Refused with `ValueError` before anything is sent: an empty `wells` (string or sequence), a
         string with an empty element between commas (`','`, `'a,'`, `'a,,b'`), or a sequence holding
         an empty id. Each would send a blank well id. The whitespace around each id is stripped.
 
         At most 100 well ids per call: the route answers 101 with 400 `RequestStructureError`
-        (`` `[object Object]` is not a valid ObjectId ``) and 500 with 431 (verified live 2026-11-21).
+        (`` `[object Object]` is not a valid ObjectId ``) and 500 with 431.
         A longer `wells` raises `ValueError` before anything is sent; it is not split, so a call
         never leaves part of the list removed. Call once per 100 ids.
 
@@ -865,6 +872,7 @@ class Scenarios(APIBase):
 
     # Scenario model assignments
 
+    # Provenance: a row without `incrementalIndex` was seen live 2026-11-05; Postman shows it.
     def get_scenario_model_assignments(
         self, project_id: str, scenario_id: str, filters: Optional[QueryFilters] = None
     ) -> ItemList:
@@ -876,7 +884,7 @@ class Scenarios(APIBase):
         of well ids, sent as repeated `wellId` keys. The API accepts at most 100 per request, so a
         longer list is split into requests of 100 wells and the rows are combined in request order
         (the rows are not re-sorted). The rows are returned in the order received. `incrementalIndex`
-        can be absent from a row (seen live 2026-11-05; Postman shows it).
+        can be absent from a row, although the example below shows it.
 
         https://docs.api.combocurve.com/api/get-scenario-model-assignments
 
@@ -1129,6 +1137,9 @@ class Scenarios(APIBase):
         url += self._build_params_string(filters)
         return url
 
+    # Provenance: the `column` and `qualifierName` rules were verified live 2026-11-13. The active-qualifier read was
+    # verified live 2026-11-13 (forecast column): with the table assigned in three qualifiers, it returned `Default`
+    # while `Default` was active and `Seller` after `Seller` was made active.
     def get_scenario_lookup_table_assignments(
         self, project_id: str, scenario_id: str, filters: Optional[dict[str, str]] = None
     ) -> ItemList:
@@ -1142,13 +1153,10 @@ class Scenarios(APIBase):
         `productionTaxes`, `productionVsFit`, `reservesCategory`, `risking`, `operations`,
         `streamProperties`, `forecast`, `schedule` and `pSeries`, and answers 400 for another
         column. A `qualifierName` the scenario does not have in that column answers 400
-        (`QualifierNotFound`); `Default` is accepted in every column. Verified live 2026-11-13.
+        (`QualifierNotFound`); `Default` is accepted in every column.
 
         Without `qualifierName` the read returns only the column's **active** qualifier (the one
-        selected in the UI), not every qualifier. Verified live 2026-11-13 (forecast column):
-        with the table assigned in three qualifiers, it returned `Default` while `Default` was
-        active and `Seller` after `Seller` was made active. Pass `qualifierName` to read a given
-        qualifier.
+        selected in the UI), not every qualifier. Pass `qualifierName` to read a given qualifier.
 
         https://docs.api.combocurve.com/api/get-scenario-lookup-tables-assignments
         """
@@ -1156,6 +1164,8 @@ class Scenarios(APIBase):
         params = {'take': GET_LIMIT}
         return self._get_items(url, params)
 
+    # Provenance: the type-curve lookup table in the forecast column was verified live 2026-11-12. The replaced forecast
+    # model assignment was observed live 2026-11-12.
     def put_scenario_lookup_table_assignments(
         self, project_id: str, scenario_id: str, data: ItemList
     ) -> list[WriteResponse]:
@@ -1168,12 +1178,11 @@ class Scenarios(APIBase):
         with no sign of it in the result.
 
         **Type curves in the forecast column use this route**: `column: 'forecast'` with the id
-        of a Type Curve V2 lookup table (`get_type_curve_lookup_tables`). Verified live
-        2026-11-12. `put_scenario_model_assignments` refuses a lookup-table id
-        (`ForecastNotFound`).
+        of a Type Curve V2 lookup table (`get_type_curve_lookup_tables`).
+        `put_scenario_model_assignments` refuses a lookup-table id (`ForecastNotFound`).
 
         A forecast-column lookup-table assignment replaces the well's forecast model assignment in
-        that qualifier: `get_scenario_model_assignments` no longer lists it (live 2026-11-12).
+        that qualifier: `get_scenario_model_assignments` no longer lists it.
 
         https://docs.api.combocurve.com/api/put-scenario-lookup-tables-assignments
 
@@ -1244,6 +1253,7 @@ class Scenarios(APIBase):
         assignments = self._get_items(url)
         return assignments[0]
 
+    # Provenance: the 207 envelope was verified live 2026-12-08.
     def delete_scenario_lookup_table_assignment_by_id(
         self,
         project_id: str,
@@ -1259,7 +1269,7 @@ class Scenarios(APIBase):
         `qualifier_name`; without it, in the active qualifier of each column.
 
         Returns the 207 envelope (`successCount`, `failedCount`, `results`), one result per well
-        (ComboCurve 48.1; verified live 2026-12-08). A cleared well is
+        (ComboCurve 48.1). A cleared well is
         `{"status": "Deleted", "code": 200, "id": ..., "cleared": [{"column": ..., "qualifierName": ...}]}`;
         a well that does not hold the table in the targeted qualifier is `code` 404
         (`LookupTableNotAssigned`); an id that is not a well is `code` 400. Check `failedCount`.

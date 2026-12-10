@@ -142,13 +142,13 @@ class _EconModelMethodsBase(APIBase):
         """
         return self._count_items(self.get_econ_models_url(project_id, filters))
 
+    # Provenance: verified live 2026-09-29: a Capex model came back without `otherCapex`.
     def get_econ_model_by_id(self, project_id: str, model_id: str) -> Item:
         """
         Returns the HEADER of one econ model of any type from its id, without knowing its type:
         `id`, `name`, `unique`, `well`, `createdBy`, `lastUpdatedBy`, `createdAt`, `updatedAt` and
-        `econModelType` -- NOT its assumption body (verified live 2026-09-29: a Capex model came back
-        without `otherCapex`). Use it to learn `econModelType`, then read the full model with
-        `get_econ_model_by_type_by_id`.
+        `econModelType` -- NOT its assumption body. Use it to learn `econModelType`, then read the
+        full model with `get_econ_model_by_type_by_id`.
 
         https://docs.api.combocurve.com/api/get-econ-model-by-id
         """
@@ -295,6 +295,9 @@ class _EconModelMethodsBase(APIBase):
         url = self.get_econ_model_assignments_by_type_by_id_url(project_id, econ_model_type, model_id)
         return cast('list[WriteResponse]', self._put_items(url, data))
 
+    # Provenance: verified live 2026-11-21: the 400 to a comma-joined `wells`, the delete of both wells with repeated
+    # keys (`X-Delete-Count: 2`), the 400 to a blank `wells=` that deletes nothing, and the 400 at 101 ids and 431 at
+    # 500 ids.
     def delete_econ_model_assignments_by_type_by_id(
         self,
         project_id: str,
@@ -318,7 +321,7 @@ class _EconModelMethodsBase(APIBase):
         Both are sent as one repeated `wells` key per id (`wells=a&wells=b`):
         the route refuses a comma-joined value with 400 `RequestStructureError`
         (`` `a,b` is not a valid ObjectId ``), and deletes both wells with the
-        repeated keys (`X-Delete-Count: 2`); verified live 2026-11-21.
+        repeated keys (`X-Delete-Count: 2`).
         The comma-joined form this method sent before was refused for two wells.
 
         A `wells` that names no well is refused with `ValueError` before
@@ -326,7 +329,7 @@ class _EconModelMethodsBase(APIBase):
         empty string, or a string with an empty element between commas (`','`,
         `'a,'`). Each would send a blank well id; the route answers a blank
         `wells=` with 400 `RequestStructureError` (`` `` is not a valid
-        ObjectId ``) and deletes nothing (verified live 2026-11-21). Leave
+        ObjectId ``) and deletes nothing. Leave
         `wells` as `None` to send no well filter. The whitespace around each
         id is stripped. A blank `scenario_id`, or a blank `qualifier_name`
         (leave it `None` for every qualifier), is refused the same way: the
@@ -334,7 +337,7 @@ class _EconModelMethodsBase(APIBase):
 
         At most 100 well ids per call: the route answers 101 with 400
         `RequestStructureError` (`` `[object Object]` is not a valid
-        ObjectId ``) and 500 with 431 (verified live 2026-11-21). A
+        ObjectId ``) and 500 with 431. A
         longer `wells` raises `ValueError` before anything is sent; it is not
         split, so a call never leaves part of the list unassigned. Call once
         per 100 ids. The per-type `delete_<type>_assignments_by_id` wrappers

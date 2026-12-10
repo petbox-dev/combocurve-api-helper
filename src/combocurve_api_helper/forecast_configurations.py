@@ -124,16 +124,17 @@ class ForecastConfigurations(APIBase):
         url = self.get_forecast_configuration_by_id_url(forecast_configuration_id)
         return self._delete_headers(url)
 
+    # Provenance: the API docs do not state the cap. 101 ids answered 500, and 500 ids answered 431 (the URL is too
+    # long) on 2026-11-21; 100 is the cap the sibling repeated-filter routes were measured at, not measured on this
+    # route.
     def delete_forecast_configurations(self, ids: Sequence[str]) -> list[WriteResponse]:
         """
         Deletes forecast configurations by id: each id is sent as a repeated `id` query parameter. A
         configuration owned by another user is a per-record 403, and an unknown id is a per-record 404;
         the 207 envelope reports each record, so neither raises.
 
-        The route refuses 101 ids, which the API docs do not state: 101 ids answered 500, and 500 ids answered
-        431 (the URL is too long) on 2026-11-21; 100 is the cap the sibling repeated-filter routes were
-        measured at, not measured on this route. A longer `ids` list is
-        de-duplicated and sent in requests of 100, and the list holds one envelope per request. The
+        The route refuses 101 ids with 500, and 500 ids with 431 (the URL is too long). A longer `ids`
+        list is de-duplicated and sent in requests of 100, and the list holds one envelope per request. The
         requests are independent: a failed later request leaves the earlier deletes applied. An empty
         `ids`, a bare `str`, or an empty id raises `ValueError` before anything is sent.
 

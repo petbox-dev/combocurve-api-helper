@@ -311,11 +311,12 @@ class TypeCurvesV1Compatibility(TypeCurves):
         )
         return [lookup_table_from_v1(table) if lookup_table_uses_v1_fields(table) else table for table in tables]
 
+    # Provenance: the swapped halves were seen on 2 of 2 migrated tables on 2026-11-05.
     def _with_v1_lookup_table_id(
         self, method_name: str, lookup_table_id: str, call: Callable[[str], _ResultType]
     ) -> _ResultType:
         """Call with `lookup_table_id`; on a `LookupTableNotFoundError` 404, call once more with the
-        id CC gave the migrated v1 table (halves swapped, seen 2 of 2 on 2026-11-05) and warn. A
+        id CC gave the migrated v1 table (halves swapped, seen on 2 of 2 tables) and warn. A
         second 404 raises."""
         try:
             return call(lookup_table_id)
@@ -389,13 +390,14 @@ class TypeCurvesV1Compatibility(TypeCurves):
             ),
         )
 
+    # Provenance: v2 not resolving a migrated table's swapped v2 id (its v1 id) was seen live 2026-11-05.
     def delete_type_curve_lookup_table_by_id(self, project_id: str, lookup_table_id: str) -> CaseInsensitiveDict[str]:
         """
         Deletes one type-curve lookup table. When nothing matched (`X-Delete-Count: 0`, or a 404
         `LookupTableNotFoundError`) and the id is a v1 id, the migrated table's id is tried once
         (deprecated).
 
-        A migrated table's swapped v2 id is its v1 id, which v2 does not resolve (live 2026-11-05),
+        A migrated table's swapped v2 id is its v1 id, which v2 does not resolve,
         and swapping a v2 id that was never a v1 id gives an id with random bytes where the
         timestamp belongs; either way the retry cannot delete another live table except by an
         ObjectId collision.

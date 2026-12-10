@@ -8,6 +8,7 @@ GET_LIMIT = 200  # the maximum of `take` on both embedded-lookup-table routes (v
 WRITE_LIMIT = 50  # records per POST/PUT (C# SDK docs, read 2026-12-08)
 
 
+# Provenance: verified live 2026-11-13 (the closing note of the docstring paragraph on rows and rules).
 class EmbeddedLookupTables(APIBase):
     """
     Embedded lookup tables: the lookup tables that an econ model (capex, expenses, stream
@@ -32,7 +33,7 @@ class EmbeddedLookupTables(APIBase):
     number). Each rule has a `filter` on well headers (`custom_string_7`, `chosenID`, `state`, ...)
     and one `values` entry per row, keyed by `rowNumber` and the filled cell's name. The server
     fills row options left out of a write (`shrinkageCondition`, `escalationModel`,
-    `affectEconLimit`, ...). Verified live 2026-11-13.
+    `affectEconLimit`, ...).
 
     Example table (expenses; capex rows use `"intangible": "lookup_by"` and rule values
     `{"rowNumber": 1, "intangible": 2940}`):

@@ -325,13 +325,13 @@ class CompanyModels(APIBase):
         """
         return self._count_items(self.get_company_econ_models_url(filters))
 
+    # Provenance: verified live 2026-09-29: a Pricing model came back without `priceModel`.
     def get_company_econ_model_by_id(self, model_id: str) -> Item:
         """
         Returns the HEADER of one company econ model of any type from its id, without knowing its
         type: the same fields as a `get_company_econ_models` list item (`id`, `name`, `econModelType`,
-        timestamps, ...) -- NOT its assumption body (verified live 2026-09-29: a Pricing model came back
-        without `priceModel`). Use it to learn `econModelType`, then read the full model with
-        `get_company_econ_model_by_type_by_id`.
+        timestamps, ...) -- NOT its assumption body. Use it to learn `econModelType`, then read the
+        full model with `get_company_econ_model_by_type_by_id`.
 
         https://docs.api.combocurve.com/api/get-company-econ-model-by-id
         """

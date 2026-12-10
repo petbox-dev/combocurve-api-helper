@@ -750,12 +750,13 @@ class Forecasts(APIBase):
 
         return forecasts[0]
 
+    # Provenance: the empty success body was verified live 2026-11-22.
     def delete_forecast_by_id(self, project_id: str, forecast_id: str) -> CaseInsensitiveDict[str]:
         """
         Deletes a specific forecast from its project id and forecast id, and returns the headers of the
         delete response.
 
-        The route answers a success with an empty body (verified live 2026-11-22). Through 3.2.0 this
+        The route answers a success with an empty body. Through 3.2.0 this
         method returned the parsed body, so it raised `JSONDecodeError` after the forecast was already
         deleted; it now returns the headers, like the other delete-by-id methods.
 
@@ -845,6 +846,7 @@ class Forecasts(APIBase):
         """
         return self._count_items(self.get_forecast_aries_url(project_id, forecast_id, filters))
 
+    # Provenance: the `slope` and `slopeValue` behavior was verified live 2026-11-21 over 3,695 outputs.
     def get_forecast_outputs(
         self, project_id: str, forecast_id: str, filters: Optional[QueryFilters] = None
     ) -> ItemList:
@@ -856,13 +858,12 @@ class Forecasts(APIBase):
         are combined into one list. A comma-joined string is rejected by the API (400).
 
         A segment's `slope` is the SIGN of the slope (-1, 0 or 1) for every segment type, not its
-        value; the value is `slopeValue`, which only `linear` segments carry. Verified live 2026-11-21
-        over 3,695 outputs: `arps`, `arps_modified` and `exp_dec` read -1, `arps_inc` and
-        `exp_inc` read 1, `flat` and `empty` read 0, all with no `slopeValue`; every `linear` segment
-        had `slopeValue` (for example `qStart` 350, `qEnd` 940 over 30 days: `slope` 1, `slopeValue`
-        19.67). The examples below are spoofed and show both fields with the same number. The writes
-        (`post_forecast_segment_parameters`, `put_forecast_segment_parameters`) take the value in `slope`
-        and refuse `slopeValue`.
+        value; the value is `slopeValue`, which only `linear` segments carry. `arps`, `arps_modified` and
+        `exp_dec` read -1, `arps_inc` and `exp_inc` read 1, `flat` and `empty` read 0, all with no
+        `slopeValue`; every `linear` segment has `slopeValue` (for example `qStart` 350, `qEnd` 940 over
+        30 days: `slope` 1, `slopeValue` 19.67). The examples below are spoofed and show both fields with
+        the same number. The writes (`post_forecast_segment_parameters`, `put_forecast_segment_parameters`)
+        take the value in `slope` and refuse `slopeValue`.
 
         https://docs.api.combocurve.com/api/get-forecast-outputs
 
@@ -1034,12 +1035,13 @@ class Forecasts(APIBase):
             lambda batch_filters: self.get_forecast_outputs_url(project_id, forecast_id, batch_filters), filters, 'well'
         )
 
+    # Provenance: the live check of `slope` and `slopeValue` is recorded above `get_forecast_outputs`.
     def get_forecast_output_by_id(self, project_id: str, forecast_id: str, output_id: str) -> Item:
         """
         Returns a specific forecast output from its forecast id and output id.
 
         A segment's `slope` is the sign of the slope (-1, 0 or 1), not its value; the value is
-        `slopeValue`, which only `linear` segments carry. See `get_forecast_outputs` for the live check.
+        `slopeValue`, which only `linear` segments carry. See `get_forecast_outputs` for each segment type.
         The examples below are spoofed and show both fields with the same number.
 
         https://docs.api.combocurve.com/api/get-forecast-output-by-id
@@ -1197,6 +1199,7 @@ class Forecasts(APIBase):
 
         return outputs[0]
 
+    # Provenance: the wrong rows of the project-scoped listing before 48.1 were observed on 2026-11-21.
     def get_forecast_daily_volumes(
         self, project_id: str, forecast_id: str, filters: Optional[QueryFilters] = None
     ) -> ItemList:
@@ -1205,7 +1208,7 @@ class Forecasts(APIBase):
 
         Scope: this one forecast, named in the path. To read several forecasts, call this once per
         forecast (`get_forecasts` lists them), or call `Root.get_root_forecast_daily_volumes` with a
-        `project` filter: before ComboCurve 48.1 its project-scoped listing returned wrong rows (2026-11-21),
+        `project` filter: before ComboCurve 48.1 its project-scoped listing returned wrong rows,
         so that method reads the project listing once and checks it against the project count (with a `well`
         filter it reads one forecast at a time).
 
@@ -1278,6 +1281,7 @@ class Forecasts(APIBase):
             'well',
         )
 
+    # Provenance: the wrong rows of the project-scoped listing before 48.1 were observed on 2026-11-21.
     def get_forecast_monthly_volumes(
         self, project_id: str, forecast_id: str, filters: Optional[QueryFilters] = None
     ) -> ItemList:
@@ -1286,7 +1290,7 @@ class Forecasts(APIBase):
 
         Scope: this one forecast, named in the path. To read several forecasts, call this once per
         forecast (`get_forecasts` lists them), or call `Root.get_root_forecast_monthly_volumes` with a
-        `project` filter: before ComboCurve 48.1 its project-scoped listing returned wrong rows (2026-11-21),
+        `project` filter: before ComboCurve 48.1 its project-scoped listing returned wrong rows,
         so that method reads the project listing once and checks it against the project count (with a `well`
         filter it reads one forecast at a time).
 
@@ -1502,6 +1506,7 @@ class Forecasts(APIBase):
         url = self.get_forecast_monthly_volumes_url(project_id, forecast_id)
         return cast('list[WriteResponse]', self._put_items(url, records, PUT_VOLUMES_LIMIT))
 
+    # Provenance: behavior verified live 2026-11-22 (the API docs state none of it).
     def post_forecast_segment_parameters(
         self, project_id: str, forecast_id: str, well_id: str, phase: str, series: str, data: ItemList
     ) -> list[WriteResponse]:
@@ -1509,7 +1514,7 @@ class Forecasts(APIBase):
         Inserts a specific well's forecast parameters from its forecast id,
         well id, phase, and series.
 
-        Behavior verified live 2026-11-22 (the API docs state none of it):
+        Behavior:
 
         - Only a deterministic forecast takes segments; a probabilistic one answers 400
           `Only deterministic forecasts are supported`.
@@ -1557,6 +1562,7 @@ class Forecasts(APIBase):
 
         return segments
 
+    # Provenance: verified live 2026-11-22 with the same requests as `post_forecast_segment_parameters`.
     def put_forecast_segment_parameters(
         self, project_id: str, forecast_id: str, well_id: str, phase: str, series: str, data: ItemList
     ) -> list[WriteResponse]:
@@ -1566,8 +1572,7 @@ class Forecasts(APIBase):
 
         Takes `slope` on a `linear` segment as the value in rate units per day, with the same rules, the
         same refusals and the same 201 answer (status `Created`, key `segmentsCount`) as
-        `post_forecast_segment_parameters`; verified live 2026-11-22 with the same requests. This
-        method sends `data` as given; it converts nothing.
+        `post_forecast_segment_parameters`. This method sends `data` as given; it converts nothing.
 
         https://docs.api.combocurve.com/api/put-projects-forecast-segment-parameters
 
@@ -1599,6 +1604,7 @@ class Forecasts(APIBase):
 
         return segments
 
+    # Provenance: the empty success body was verified live 2026-11-22.
     def delete_forecast_segment_parameters(
         self, project_id: str, forecast_id: str, well_id: str, phase: str, series: str
     ) -> CaseInsensitiveDict[str]:
@@ -1606,7 +1612,7 @@ class Forecasts(APIBase):
         Deletes a specific well's forecast parameters from its forecast id,
         well id, phase, and series, and returns the headers of the delete response.
 
-        The route answers a success with an empty body (verified live 2026-11-22). Through 3.2.0
+        The route answers a success with an empty body. Through 3.2.0
         this method returned the parsed body, so it raised `JSONDecodeError` after the route had already
         answered success.
 

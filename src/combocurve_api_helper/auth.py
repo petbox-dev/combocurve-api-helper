@@ -350,6 +350,7 @@ def auth_from_credentials_file(credentials_path: str | Path, api_key: str) -> AP
     )
 
 
+# Provenance: verified 2026-10-27: the service account with the OAuth download's key answers 403.
 def auth_from_credentials_directory(directory: str | Path) -> APIAuth:
     """Build the auth from an unzipped ComboCurve credential download.
 
@@ -357,8 +358,8 @@ def auth_from_credentials_directory(directory: str | Path) -> APIAuth:
     `api-service-account-key.json` (legacy), at its top or in the ZIP's `combocurve/` folder. When
     both credential files are present the OAuth one is used, with a `DeprecationWarning`; that raises
     in a 3.x release, not before 2027-01-31. Each download carries its own `api-key.txt`, and a key
-    works only with its own credential (verified 2026-10-27: the service account with the OAuth
-    download's key answers 403), so one directory cannot serve both.
+    works only with its own credential (the service account with the OAuth download's key
+    answers 403), so one directory cannot serve both.
     """
     native_directory = config.find_native_credentials_directory(directory)
     if native_directory is None:

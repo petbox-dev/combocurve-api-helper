@@ -10,6 +10,7 @@ WELL_CALCS_RUN_LIMIT = 1000  # wells per run request: the route answers 400 abov
 WELL_CALCS_RESOLUTIONS = ('monthly_only', 'monthly_preference', 'daily_only', 'daily_preference')
 
 
+# Provenance: the two scopes take different ids (verified live 2026-12-08).
 class WellCalcs(APIBase):
     """
     Well calcs runs (ComboCurve release 48.1): the same calculation as Run Well Calcs in the ComboCurve UI. It
@@ -26,10 +27,10 @@ class WellCalcs(APIBase):
     polled. One request is one job: more than 1,000 wells are refused with `ValueError` before anything is
     sent, and the list is never split into several jobs, so the caller decides how to batch.
 
-    The two scopes take different ids (verified live 2026-12-08): the company route takes company well ids
-    and answers 400 `WellCalcsRunWellsNotFoundError` for a project well id; the project route takes the ids
-    that `get_project_wells` returns and answers 400 for a company well id. The request is rejected without
-    starting a run when any well is not of the scope.
+    The two scopes take different ids: the company route takes company well ids and answers 400
+    `WellCalcsRunWellsNotFoundError` for a project well id; the project route takes the ids that
+    `get_project_wells` returns and answers 400 for a company well id. The request is rejected without starting
+    a run when any well is not of the scope.
     """
 
     ######
@@ -80,17 +81,18 @@ class WellCalcs(APIBase):
     # API calls
     ###########
 
+    # Provenance: a 1,001st well is a 400 from the route, verified live 2026-12-08.
     def post_well_calcs_run(self, wells: Sequence[str], resolution: Optional[str] = None) -> Item:
         """
         Starts one asynchronous well calcs run for company wells and returns `{"jobId": ...}` (202).
 
-        `wells` is a sequence of company well ids: at most 1,000 (a 1,001st is a 400 from the route, verified
-        live 2026-12-08), all company wells (any other id is a 400 and no run starts). Refused locally
-        before sending: an empty `wells`, an empty id, a bare `str`, more than 1,000 wells and a `resolution`
-        outside `monthly_only`, `monthly_preference`, `daily_only` and `daily_preference`. The list is sent
-        as ONE request, so one job; it is not split. `resolution` left as None sends none and the server
-        applies its default. Production written through the API does not refresh the calculated headers: call
-        this once after a load. A tenant with too many runs in progress answers 429.
+        `wells` is a sequence of company well ids: at most 1,000 (a 1,001st is a 400 from the route), all
+        company wells (any other id is a 400 and no run starts). Refused locally before sending: an empty
+        `wells`, an empty id, a bare `str`, more than 1,000 wells and a `resolution` outside `monthly_only`,
+        `monthly_preference`, `daily_only` and `daily_preference`. The list is sent as ONE request, so one job;
+        it is not split. `resolution` left as None sends none and the server applies its default. Production
+        written through the API does not refresh the calculated headers: call this once after a load. A tenant
+        with too many runs in progress answers 429.
 
         https://docs.api.combocurve.com/api/post-well-calcs-run
 
@@ -101,13 +103,15 @@ class WellCalcs(APIBase):
         """
         return self._start_well_calcs_run(self.post_well_calcs_run_url(), wells, resolution)
 
+    # Provenance: seen live 2026-12-08: `pending` (progress 0, no `completedAt`), then `successful` (progress 100,
+    # `result: {"wellCount": n}`); a run of one or two wells finished within about two seconds.
     def get_well_calcs_run_status(self, job_id: str) -> Item:
         """
-        Returns the status of a company well calcs run started through the API: `jobId`, `status`, `progress`
-        (0 to 100), `createdAt`, `startedAt`, `completedAt` and, when final, `result` (`wellCount`) or `error`.
-        Seen live 2026-12-08: `pending` (progress 0, no `completedAt`), then `successful` (progress
-        100, `result: {"wellCount": n}`); a run of one or two wells finished within about two seconds. A job id
-        that is not a company run, a project run's included, answers 404 `WellCalcsRunNotFoundError`.
+        Returns the status of a company well calcs run started through the API: `jobId`, `status`, `progress` (0
+        to 100), `createdAt`, `startedAt`, `completedAt` and, when final, `result` (`wellCount`) or `error`. A
+        run reads `pending` (progress 0, no `completedAt`), then `successful` (progress 100, `result:
+        {"wellCount": n}`). A job id that is not a company run, a project run's included, answers 404
+        `WellCalcsRunNotFoundError`.
 
         https://docs.api.combocurve.com/api/get-well-calcs-run-status
 
@@ -127,28 +131,29 @@ class WellCalcs(APIBase):
         """
         return self._get_items(self.get_well_calcs_run_status_url(job_id))[0]
 
+    # Provenance: `successful` for a good run, seen live 2026-12-08.
     def wait_for_well_calcs_run(
         self, job_id: str, timeout_seconds: float = JOB_WAIT_TIMEOUT_SECONDS, poll_seconds: float = JOB_POLL_SECONDS
     ) -> Item:
         """
         Polls `get_well_calcs_run_status` every `poll_seconds` until the run is no longer `pending` or
-        `running`, and returns it; check its `status` (`successful` for a good run, seen live 2026-12-08)
-        and `error`. Raises `TimeoutError` when it has not finished within `timeout_seconds`. Not an API
-        route: it calls the status route repeatedly.
+        `running`, and returns it; check its `status` (`successful` for a good run) and `error`. Raises
+        `TimeoutError` when it has not finished within `timeout_seconds`. Not an API route: it calls the status
+        route repeatedly.
         """
         return self._wait_for_job(
             lambda: self.get_well_calcs_run_status(job_id), timeout_seconds, poll_seconds, f'well calcs run {job_id}'
         )
 
+    # Provenance: the 400 `WellCalcsRunWellsNotFoundError` for a company well id was verified live 2026-12-08.
     def post_project_well_calcs_run(
         self, project_id: str, wells: Sequence[str], resolution: Optional[str] = None
     ) -> Item:
         """
         Starts one asynchronous well calcs run for wells of a project and returns `{"jobId": ...}` (202).
         `wells` are PROJECT well ids, the `id` values of `get_project_wells`; a company well id is a 400
-        `WellCalcsRunWellsNotFoundError` and no run starts (verified live 2026-12-08). Same limit
-        (1,000), local refusals, single request and `resolution` as `post_well_calcs_run`. An unknown project
-        answers 404.
+        `WellCalcsRunWellsNotFoundError` and no run starts. Same limit (1,000), local refusals, single request
+        and `resolution` as `post_well_calcs_run`. An unknown project answers 404.
 
         https://docs.api.combocurve.com/api/post-project-well-calcs-run
 
@@ -159,11 +164,11 @@ class WellCalcs(APIBase):
         """
         return self._start_well_calcs_run(self.post_project_well_calcs_run_url(project_id), wells, resolution)
 
+    # Provenance: seen live 2026-12-08: `successful`, progress 100, `result` `{"wellCount": n}`.
     def get_project_well_calcs_run_status(self, project_id: str, job_id: str) -> Item:
         """
         Returns the status of a project well calcs run started through the API. Same shape and statuses as
-        `get_well_calcs_run_status`; seen live 2026-12-08: `successful`, progress 100, `result`
-        `{"wellCount": n}`.
+        `get_well_calcs_run_status`: a good run reads `successful`, progress 100, `result` `{"wellCount": n}`.
 
         https://docs.api.combocurve.com/api/get-project-well-calcs-run-status
 

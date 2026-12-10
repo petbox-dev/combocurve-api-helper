@@ -466,14 +466,15 @@ class APIBase:
             chunks=completed,
         )
 
+    # Provenance: verified live 2026-09-29: `take` does not change the `X-Query-Count` total, and a filter that matches
+    # nothing gives 0.
     def _count_items(self, url: str, method: str = 'head') -> int:
         """Send a HEAD request to `url` and return its `X-Query-Count` header as an int.
 
         Every list route has a HEAD twin that returns no body, only the total number of
-        documents matching the url's filters (verified live 2026-09-29: `take` does not
-        change it, and a filter that matches nothing gives 0). A response without the
-        header raises instead of reading as 0, so "could not count" never looks like
-        "counted nothing".
+        documents matching the url's filters. `take` does not change it, and a filter that
+        matches nothing gives 0. A response without the header raises instead of reading as 0,
+        so "could not count" never looks like "counted nothing".
 
         `method='get'` sends a GET instead, for the `.../head` sub-routes that formations and
         shapefiles publish for clients that cannot send HEAD: same header, no body, same
@@ -892,6 +893,9 @@ class APIBase:
 
         return present
 
+    # Provenance: the comma-joined `columns` wire format of `econ_runs` was verified live against the API in its
+    # unencoded form; the econ-model assignment DELETE answering a comma-joined `wells` with 400 was verified live
+    # 2026-11-21; the 400 to a comma-joined forecast-outputs `well` was verified live 2026-11-05.
     @staticmethod
     def _build_params_string(filters: Optional[QueryFilters] = None) -> str:
         """Render `filters` as a query string, or `''` when there is nothing to send.
@@ -905,19 +909,19 @@ class APIBase:
 
         `,` is deliberately left LITERAL via `safe`, and `quote` is used instead of the
         `urlencode` default `quote_plus` so a space encodes as `%20` rather than `+`.
-        `econ_runs` comma-joins its `columns` filter. That comma-separated wire format was
-        verified live against the API in its unencoded form, so encoding the separator would
-        break a request known to work, for no benefit: `,` is a legal unencoded query character
+        `econ_runs` comma-joins its `columns` filter. The API accepts that comma-separated wire
+        format in its unencoded form, so encoding the separator would break a working request,
+        for no benefit: `,` is a legal unencoded query character
         (RFC 3986 sub-delim). Not every route takes a comma list: the econ-model assignment DELETE (`_econ_model_base`)
-        answers a comma-joined `wells` of two or more ids with 400 (verified live 2026-11-21),
+        answers a comma-joined `wells` of two or more ids with 400,
         so it sends one repeated `wells` key per id (the sequence rule below). Do
         NOT add `+` to `safe` to match -- a literal `+` is decoded as a space under
         form-urlencoded query rules, so `quote` correctly emits it as `%2B`.
 
         A non-`str` sequence value repeats its key once per element (`{'well': ['a', 'b']}` ->
         `?well=a&well=b`), which is how the forecast-outputs `well` filter and the v2 type-curve
-        `phase` filter take several values; a comma-joined `well` is a 400 (verified live
-        2026-11-05). A `str` value is never split. An `int` value is rendered with `str`.
+        `phase` filter take several values; a comma-joined `well` is a 400. A `str` value is
+        never split. An `int` value is rendered with `str`.
         """
         pairs = [(key, value) for key, value in (filters or {}).items() if value is not None]
 
