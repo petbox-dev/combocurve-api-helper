@@ -1,7 +1,7 @@
-"""Live dev round trip for the scenario-level general-options assignment (skip-by-default).
+"""Live round trip for the scenario-level general-options assignment (skip-by-default).
 
 Creates a throwaway general-options model (a copy of an existing one, named with `FIXTURE_PREFIX`), assigns it
-to the dev scenario, reads the scenario's model back, unassigns it, and deletes the model. The scenario's own
+to the scenario, reads the scenario's model back, unassigns it, and deletes the model. The scenario's own
 model is read first and put back in a `finally`, so the test leaves the scenario as it found it (a scenario
 that held none holds none again).
 
@@ -45,7 +45,7 @@ def _fixture_model(api: ComboCurveAPI) -> Iterator[str]:
     body['name'] = f'{FIXTURE_PREFIX} GO {uuid.uuid4().hex[:8]}'
     body['unique'] = False
     discounts: list[Any] = body['discountTable']['discounts']
-    if len(discounts) == 15:  # the read returns 15 rows and the write demands 16 (dev, 2026-12-09)
+    if len(discounts) == 15:  # the read returns 15 rows and the write demands 16
         discounts.insert(0, {'discountTable': 0})
     created: Any = api.post_general_options_models(PROJECT_ID, [body])
     assert created[0]['successCount'] == 1, created
@@ -58,7 +58,7 @@ def _fixture_model(api: ComboCurveAPI) -> Iterator[str]:
 
 
 def _held_model_id(api: ComboCurveAPI) -> str | None:
-    """The id of the general-options model the dev scenario holds now, or None."""
+    """The id of the general-options model the scenario holds now, or None."""
     model = api.get_scenario_general_options_model(PROJECT_ID, SCENARIO_ID)
     return None if model is None else str(model['id'])
 

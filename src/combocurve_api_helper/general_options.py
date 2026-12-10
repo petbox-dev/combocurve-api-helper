@@ -5,9 +5,8 @@ from requests import Response
 from .base import Item, WriteResponse
 from .models import Models
 
-# The only qualifier a general-options assignment carries. The route does not check the name (one that exists
-# nowhere also answered 201 and assigned the model; verified live 2026-12-09), and the read-back always says
-# `Default`, so every write sends it.
+# The only qualifier a general-options assignment carries. The route does not check the name and the read-back
+# always says `Default`, so every write sends it.
 GENERAL_OPTIONS_QUALIFIER_NAME = 'Default'
 
 # The `econModelType` of the one econ-model type this mixin serves (the by-type routes take it as a parameter).
@@ -16,7 +15,7 @@ GENERAL_OPTIONS_ECON_MODEL_TYPE = 'GeneralOptions'
 
 class GeneralOptionsAssignments(Models):
     """
-    Which general-options model a scenario uses (verified live 2026-12-09, dev and production).
+    Which general-options model a scenario uses.
 
     General options are assigned per scenario: each scenario holds exactly one general-options model, with no
     wells and no qualifier column. They are not in the scenario's econ-model assignment grid
@@ -33,8 +32,7 @@ class GeneralOptionsAssignments(Models):
         """
         Returns the general-options model the scenario holds, or `None` when it holds none.
 
-        The assignment read takes no scenario filter (`scenarioId` and `scenario` answer 400, and the
-        documented `scenarios` filter returned nothing for an assigned model), so this reads every
+        The assignment read has no working scenario filter, so this reads every
         general-options model of the project and each one's assignments: one request for the list and one per
         model. A scenario found under more than one model raises `RuntimeError`, because the server holds one
         model per scenario and a second holder means this read cannot say which one a run would use.
@@ -84,10 +82,10 @@ class GeneralOptionsAssignments(Models):
     def delete_scenario_general_options_model(self, project_id: str, scenario_id: str, model_id: str) -> list[Response]:
         """
         Removes a general-options model from a scenario and returns the one response, in a list as
-        `delete_econ_model_assignments_by_type_by_id` does (204 on dev, with no `X-Delete-Count` header). The
+        `delete_econ_model_assignments_by_type_by_id` does (204, with no `X-Delete-Count` header). The
         scenario then holds no general-options model, provided `model_id` is the one it held: the response does
-        not say whether a row was removed, so a `model_id` that the scenario does not hold changes nothing and
-        answers the same way (not verified live). Check with `get_scenario_general_options_model`. A scenario
+        not say whether a row was removed, so a `model_id` that the scenario does not hold may look like a
+        success. Check with `get_scenario_general_options_model`. A scenario
         left holding a model that was deleted cannot be unassigned here (the model is refused as not of the
         project): use `delete_econ_model_assignments_by_type_by_id` with `qualifier_name='Default'`. The model
         must be a general-options model of the project, or `ValueError` is raised before the delete is sent (the
