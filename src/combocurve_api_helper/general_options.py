@@ -81,16 +81,17 @@ class GeneralOptionsAssignments(Models):
             project_id, GENERAL_OPTIONS_ECON_MODEL_TYPE, model_id, [record]
         )[0]
 
-    def delete_scenario_general_options_model(self, project_id: str, scenario_id: str, model_id: str) -> Response:
+    def delete_scenario_general_options_model(self, project_id: str, scenario_id: str, model_id: str) -> list[Response]:
         """
-        Removes a general-options model from a scenario and returns the response (204 on dev, with no
-        `X-Delete-Count` header). The scenario then holds no general-options model, provided `model_id` is the
-        one it held: the response does not say whether a row was removed, so a `model_id` that the scenario
-        does not hold changes nothing and answers the same way (not verified live). Check with
-        `get_scenario_general_options_model`. A scenario left holding a model that was deleted cannot be unassigned
-        here (the model is refused as not of the project): use `delete_econ_model_assignments_by_type_by_id` with
-        `qualifier_name='Default'`. The model must be a general-options model of the project, or
-        `ValueError` is raised before the delete is sent (the read that checks it is sent first).
+        Removes a general-options model from a scenario and returns the one response, in a list as
+        `delete_econ_model_assignments_by_type_by_id` does (204 on dev, with no `X-Delete-Count` header). The
+        scenario then holds no general-options model, provided `model_id` is the one it held: the response does
+        not say whether a row was removed, so a `model_id` that the scenario does not hold changes nothing and
+        answers the same way (not verified live). Check with `get_scenario_general_options_model`. A scenario
+        left holding a model that was deleted cannot be unassigned here (the model is refused as not of the
+        project): use `delete_econ_model_assignments_by_type_by_id` with `qualifier_name='Default'`. The model
+        must be a general-options model of the project, or `ValueError` is raised before the delete is sent (the
+        read that checks it is sent first).
 
         https://docs.api.combocurve.com/api/delete-econ-model-assignment-delete
         """
@@ -104,7 +105,7 @@ class GeneralOptionsAssignments(Models):
             model_id,
             scenario_id,
             qualifier_name=GENERAL_OPTIONS_QUALIFIER_NAME,
-        )[0]
+        )
 
     def _require_general_options_model(self, project_id: str, model_id: str) -> str:
         """

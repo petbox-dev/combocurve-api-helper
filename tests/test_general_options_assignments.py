@@ -61,9 +61,9 @@ def test_assign_refuses_a_model_that_is_not_a_general_options_model_before_any_w
 def test_unassign_deletes_with_the_scenario_and_default_qualifier(monkeypatch: MonkeyPatch) -> None:
     transport = install_recording_transport(monkeypatch, FakeResponse(200, [MODEL]), FakeResponse(204, None))
 
-    response = _api().delete_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, MODEL_ID)
+    responses = _api().delete_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, MODEL_ID)
 
-    assert response.status_code == 204
+    assert [response.status_code for response in responses] == [204]
     assert transport.calls[0].url == LIST_URL  # the guard reads the project's general-options models
     delete = transport.calls[-1]
     assert delete.method == 'DELETE'
