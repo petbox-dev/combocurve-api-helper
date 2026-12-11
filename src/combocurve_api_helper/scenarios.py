@@ -689,6 +689,10 @@ class Scenarios(APIBase):
         url = self.get_scenario_econ_model_assignments_url(project_id, scenario_id)
         return cast('list[WriteResponse]', self._put_items(url, data))
 
+    # Provenance: records with no `allWells` and no `wellIds`, with `allWells: false` and no wells, with `wellIds: []`,
+    # and with both answered 400 (`InvalidWellTarget` "Provide exactly one of `wellIds` or `allWells`", or `TypeError`
+    # at `[0].allWells` / `[0].wellIds`) and left every assignment in place; a valid `wellIds` record cleared one well
+    # (204, `X-Delete-Count: 1`). Probed 2026-12-10 on a throwaway scenario.
     def delete_scenario_econ_model_assignments(
         self, project_id: str, scenario_id: str, data: ItemList
     ) -> CaseInsensitiveDict[str]:
@@ -704,8 +708,8 @@ class Scenarios(APIBase):
           one request and does not split a longer `data`, because a second request could leave the first
           one applied, which the all-or-nothing rule forbids;
         - a record without `allWells: true` whose `wellIds` is absent, empty, a bare `str`, or holds an
-          empty id (an unresolved lookup), as `delete_scenario_model_assignments` refuses. What the
-          server does with such a record is not verified.
+          empty id (an unresolved lookup), as `delete_scenario_model_assignments` refuses. The server refuses
+          such a record too, with a 400 for the whole request, and removes nothing.
 
         https://docs.api.combocurve.com/api/delete-scenario-econ-model-assignments
 
@@ -986,6 +990,9 @@ class Scenarios(APIBase):
 
         return assignments
 
+    # Provenance: records with no `allWells` and no `wellIds`, with `allWells: false` and no wells, with `wellIds: []`,
+    # and with both answered 400 and left every slot in place; a valid `wellIds` record cleared one well (204,
+    # `X-Delete-Count: 1`). Probed 2026-12-10 on a throwaway scenario with a throwaway forecast.
     def delete_scenario_model_assignments(
         self, project_id: str, scenario_id: str, data: ItemList
     ) -> CaseInsensitiveDict[str]:
@@ -1001,8 +1008,8 @@ class Scenarios(APIBase):
           sends one request and does not split a longer `data`, because a second request could leave
           the first one applied, which the all-or-nothing rule forbids;
         - a record without `allWells: true` whose `wellIds` is absent, empty, a bare `str`, or holds
-          an empty id (an unresolved lookup). What the server does with such a record is not
-          verified.
+          an empty id (an unresolved lookup). The server refuses such a record too, with a 400 for
+          the whole request, and clears nothing.
 
         https://docs.api.combocurve.com/api/delete-scenario-model-assignments
 

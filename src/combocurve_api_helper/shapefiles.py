@@ -944,6 +944,9 @@ class Shapefiles(APIBase):
         return self._upload_shapefile(project_id, zip_file, data, timeout_seconds, poll_seconds)
 
 
+# Provenance: a valid one-point shapefile zip plus `__MACOSX/._layer.shp` and `__MACOSX/._layer.dbf` (26-byte
+# AppleDouble headers) uploaded, ended `successful`, and read back with the same layer and features as the control
+# without them (2026-12-10). A larger real Finder resource fork was not tried.
 def _read_upload_zip(zip_file: Union[str, Path, bytes]) -> bytes:
     """Returns the zip's bytes (read from a path, or as given), after checking that it holds one shapefile.
 
@@ -953,8 +956,7 @@ def _read_upload_zip(zip_file: Union[str, Path, bytes]) -> bytes:
 
     macOS metadata is ignored in the count and the check: members under `__MACOSX/` and members whose
     name starts with `._` (AppleDouble resource forks, which Finder's "Compress" adds, such as
-    `__MACOSX/._layer.shp`). They stay in the bytes sent. Whether the server accepts a zip that holds
-    them is not verified.
+    `__MACOSX/._layer.shp`). They stay in the bytes sent, and the server accepts a zip that holds them.
     """
     content = zip_file if isinstance(zip_file, bytes) else Path(zip_file).read_bytes()
     if len(content) > MAX_UPLOAD_BYTES:

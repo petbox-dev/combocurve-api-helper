@@ -368,7 +368,8 @@ is a url builder: the route audit (`tests/route_manifest.public_method_names`) s
 
 **Route paths are hand-written and were wrong FIVE times.** `forecast-monthly-volumes`,
 `forecast-daily-volumes`, `wells-identifiers`, `type-curves/{id}/fits/daily` and `.../fits/monthly` all
-shipped misspelled through 2.1.0 and 404'd with `{"code": 5, "message": "Method does not exist."}`. Three
+shipped misspelled through 2.1.0 and 404'd with `{"code": 5, "message": "Method does not exist."}` (an undefined route under a project answered
+`{"message": "The current request is not defined by this API.", "code": 404}` on 2026-12-10). Three
 were found by hand; the last two only fell out of the mechanical check. `tests/test_route_paths.py` now
 resolves each method's `docs.api.combocurve.com/api/<slug>` docstring link to its Postman collection item
 and asserts the paired `*_url` builder produces that item's path — run it (network-gated, like

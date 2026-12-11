@@ -286,12 +286,17 @@ class EmbeddedLookupTables(APIBase):
         url = self.get_embedded_lookup_tables_url(project_id)
         return cast('list[WriteResponse]', self._put_items(url, data, WRITE_LIMIT))
 
+    # Provenance: no econ-model body or schema carries a link to an embedded lookup table (a POST with
+    # `embeddedLookupTables` is refused with `FieldNameError`), so the unlinking cannot be observed through the API.
+    # After deleting a throwaway `expenses` table (2026-12-10) every expenses model of the project had the same
+    # `updatedAt`, to the millisecond; whether the delete caused it was not established.
     def delete_embedded_lookup_table_by_id(
         self, project_id: str, embedded_lookup_table_id: str
     ) -> CaseInsensitiveDict[str]:
         """
         Deletes a specific project embedded lookup table from its id. Per the API documentation,
-        ComboCurve also removes the links to it from the econ models (not verified here).
+        ComboCurve also removes the links to it from the econ models; the API shows no such link, so
+        this cannot be checked through it.
 
         https://docs.api.combocurve.com/api/delete-embedded-lookup-table-by-id
 
@@ -480,10 +485,12 @@ class EmbeddedLookupTables(APIBase):
         url = self.get_company_embedded_lookup_tables_url()
         return cast('list[WriteResponse]', self._put_items(url, data, WRITE_LIMIT))
 
+    # Provenance: as for `delete_embedded_lookup_table_by_id`; the company scope was not probed.
     def delete_company_embedded_lookup_table_by_id(self, embedded_lookup_table_id: str) -> CaseInsensitiveDict[str]:
         """
         Deletes a specific company embedded lookup table from its id. Per the API documentation,
-        ComboCurve also removes the links to it from the econ models (not verified here).
+        ComboCurve also removes the links to it from the econ models; the API shows no such link, so
+        this cannot be checked through it.
 
         https://docs.api.combocurve.com/api/delete-company-embedded-lookup-table-by-id
 
