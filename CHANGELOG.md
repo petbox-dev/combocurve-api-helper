@@ -58,6 +58,9 @@ in ComboCurve's C# SDK docs (read 2026-12-08).
 
 ### Fixed
 
+- **`post_directional_surveys_batch` splits a `data` of more than 250 records into requests of 250.** The route
+  refuses 251 records with a whole-request 400 `RecordCountError`, so a longer list used to fail entirely; it now
+  returns one 207 envelope per request.
 - **`delete_scenario_qualifiers` deleted nothing when given two or more qualifier names.** It sent the
   comma-joined string as one `qualifierNames` value, which the route reads as one name (204,
   `X-Delete-Count: 0`; verified live on dev). Names now go as repeated keys; each argument also accepts a

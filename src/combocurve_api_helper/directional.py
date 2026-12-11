@@ -7,6 +7,10 @@ from .base import APIBase, Item, ItemList, WriteResponse
 # The API maximum of `take` on this route is 100 (verified live 2026-11-05: 1000 answers 400).
 GET_LIMIT = 100
 
+# The most records one batch POST takes: 251 answer 400 `RecordCountError`. The 207 reports each record alone, so a
+# longer `data` is split into requests of this size.
+BATCH_WRITE_LIMIT = 250
+
 
 class Directional(APIBase):
     ######
@@ -203,15 +207,19 @@ class Directional(APIBase):
         return self._send_for_item('post', url, data)
 
     # Provenance: Verified live 2026-11-21: the well lookup by `chosenID`, `dataSource` and `projectID`, the `created` /
-    # `updated` / `WellNotFound` results, and the envelope had no `generalErrors` key when there were none.
+    # `updated` / `WellNotFound` results, and the envelope had no `generalErrors` key when there were none. The cap
+    # was measured 2026-12-10 with records for nonexistent wells: 250 accepted, 251 refused with 400 `RecordCountError`
+    # ("Too many records in a single request. Please split your data in batches of at most 250 records."); the cap is a
+    # record count, not a body size (300 records of 114 KB were refused, 250 of 95 KB accepted).
     def post_directional_surveys_batch(self, data: ItemList) -> list[WriteResponse]:
         """
         Upserts several directional surveys in one request, one per well. Each record carries the same
         fields as the `post_directional_surveys` body (`chosenID`, `dataSource`, `spatialDataType`, the depth
         and coordinate arrays, and `projectID`). The response is 207 Multi-Status with one `results` entry
         per record, keyed by `chosenID`: a record the server refuses is reported there, not raised. An empty
-        list raises `ValueError` before anything is sent. `data` is sent in one request; the documentation
-        states no record limit, and none was measured.
+        list raises `ValueError` before anything is sent. A `data` of more than 250 records is sent in requests
+        of 250, one envelope per request: the route answers a longer request with a whole-request 400
+        `RecordCountError`, and the records are independent, so a split is safe.
 
         The well is found by `chosenID`, `dataSource` and `projectID`. A well with no survey gets one
         (`status` `created`, `code` 201); a well that has one has it replaced (`updated`, 200; the arrays are
@@ -284,7 +292,7 @@ class Directional(APIBase):
         """
         self._require_records(data, 'directional survey')
         url = self.get_directional_surveys_batch_url()
-        return cast('list[WriteResponse]', self._post_items(url, data))
+        return cast('list[WriteResponse]', self._post_items(url, data, BATCH_WRITE_LIMIT))
 
     def put_directional_survey_by_id(self, directional_survey_id: str, data: Item) -> Item:
         """

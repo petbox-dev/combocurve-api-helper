@@ -22,6 +22,7 @@ def _records(count: int) -> list[dict[str, Any]]:
 # (id, verb, cap, call(api, data))
 CASES: list[tuple[str, str, int, Callable[[ComboCurveAPI, Any], Any]]] = [
     ('projects-post', 'POST', 200, lambda api, data: api.post_projects(data)),
+    ('directional-surveys-batch-post', 'POST', 250, lambda api, data: api.post_directional_surveys_batch(data)),
     ('elt-post', 'POST', 50, lambda api, data: api.post_embedded_lookup_tables('p1', data)),
     ('elt-put', 'PUT', 50, lambda api, data: api.put_embedded_lookup_tables('p1', data)),
     ('company-elt-post', 'POST', 50, lambda api, data: api.post_company_embedded_lookup_tables(data)),
