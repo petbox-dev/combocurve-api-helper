@@ -13,9 +13,6 @@ Opened: 2026-12-09
   guard costs one list GET per write for nothing; if it accepts one, the 16 generated per-type assignment
   wrappers have the same unguarded hazard and the check belongs in the generic by-type assignment methods
   (one `get_econ_model_by_id` read of `econModelType`, not a list read).
-- **The live test was not re-run after the `/code-fix` edits** (stripped ids, the guard returning the id, the
-  unassign-before-delete ordering). The CHANGELOG says "verified live on dev, 2026-12-09"; the class
-  docstring says "dev and production", and no test writes to production. Make both say what was run.
 - Whether a delete for a model the scenario does not hold answers 204 or 404 is unverified (the docstring
   says it changes nothing, not verified live).
 - `get_scenario_qualifiers_url` validates `econ_name` against all of `ECON_MODELS`, so
@@ -32,8 +29,8 @@ Opened: 2026-12-09
 
 ## What would unblock it
 
-A dev session: run `tests/test_general_options_live.py` with `CC_LIVE_TEST=1`, probe a wrong-type id and a
-non-held delete.
+A dev session: probe a wrong-type id and a non-held delete. (`tests/test_general_options_live.py` passed again
+on 2026-12-12 after the review edits.)
 
 ## Files
 
