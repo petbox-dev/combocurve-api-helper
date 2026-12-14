@@ -29,8 +29,8 @@ Opened: 2026-12-09
 
 ## What would unblock it
 
-A decision on the two probe results above. (`tests/test_general_options_live.py` passed on 2026-12-12 before
-the rename to `unassign_scenario_general_options_model` and the guard removal; no later run is recorded.)
+A decision on the two probe results above. (`tests/test_general_options_live.py` passed on 2026-12-14, after
+the rename to `unassign_scenario_general_options_model` and the guard removal, at commit 5778ceb.)
 
 ## Files
 
