@@ -77,9 +77,8 @@ def to_csv_iso_date(value: Any) -> str:
 
     The forecast-parameters export surface writes ISO dates, UNLIKE the econ-model
     surface's `MM/DD/YYYY` (`to_csv_date` above). Accepts a `datetime.date`/`datetime.datetime`,
-    an ISO-8601
-    string, or a null: `None`, `''`, or a value whose `str()` is 'NaT'/'nan'/'None' (the
-    shapes a parquet-read null takes when the caller has not normalized it).
+    an ISO-8601 string, or a null: `None`, `''`, or a value whose `str()` is 'NaT'/'nan'/'None'
+    (the shapes a parquet-read null takes when the caller has not normalized it).
     """
     if value is None:
         return ''

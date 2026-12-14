@@ -1,6 +1,7 @@
 """Offline checks that each create/upsert route splits a longer body into requests of its record cap.
 
-The caps come from ComboCurve release 48.1 and the C# SDK docs (read 2026-12-08); a request above the cap
+The caps come from ComboCurve release 48.1 and the C# SDK docs (read 2026-12-08), and the directional batch cap
+from a live measurement (2026-12-10, recorded in `directional.py`); a request above the cap
 gets a whole-request 400. The 207 of these routes reports each record alone, so a split is safe. No live API.
 """
 
@@ -8,6 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+import requests
 
 from combocurve_api_helper import ComboCurveAPI
 from tests.http_fakes import FakeResponse, install_recording_transport, make_offline_api
@@ -70,6 +72,21 @@ def test_one_record_above_the_cap_goes_as_two_requests(
     assert [(recorded.method, len(recorded.body)) for recorded in transport.calls] == [(verb, cap), (verb, 1)]
     assert [record for recorded in transport.calls for record in recorded.body] == data
     assert result == [{'results': ['first']}, {'results': ['second']}]
+
+
+def test_a_failed_later_directional_request_raises_after_the_earlier_one_was_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The first request's records stay applied and its envelope is lost with the error (`base.py`, and
+    # docs/todo/open/chunked-writes-lose-earlier-envelopes-when-a-later-request-fails.md).
+    transport = install_recording_transport(
+        monkeypatch, FakeResponse(207, [{'results': ['first']}]), FakeResponse(400, {'name': 'RecordCountError'})
+    )
+
+    with pytest.raises(requests.HTTPError):
+        make_offline_api().post_directional_surveys_batch(_records(251))
+
+    assert [len(recorded.body) for recorded in transport.calls] == [250, 1]
 
 
 @pytest.mark.parametrize(('verb', 'cap', 'call'), [case[1:] for case in CASES], ids=[case[0] for case in CASES])

@@ -956,7 +956,8 @@ def _read_upload_zip(zip_file: Union[str, Path, bytes]) -> bytes:
 
     macOS metadata is ignored in the count and the check: members under `__MACOSX/` and members whose
     name starts with `._` (AppleDouble resource forks, which Finder's "Compress" adds, such as
-    `__MACOSX/._layer.shp`). They stay in the bytes sent, and the server accepts a zip that holds them.
+    `__MACOSX/._layer.shp`). They stay in the bytes sent; the server accepted a zip holding small AppleDouble
+    headers (a large resource fork was not tried).
     """
     content = zip_file if isinstance(zip_file, bytes) else Path(zip_file).read_bytes()
     if len(content) > MAX_UPLOAD_BYTES:

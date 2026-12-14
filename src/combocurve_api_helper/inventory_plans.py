@@ -72,6 +72,8 @@ class InventoryPlans(APIBase):
         """
         return self._count_items(self.get_project_inventory_plans_url(project_id, filters))
 
+    # Provenance: 2026-12-08. One tenant answered every inventory route with 404; another answered this list with 200
+    # but held no plans, so the key order of a plan could not be observed.
     def get_project_inventory_plans(self, project_id: str, filters: Optional[QueryFilters] = None) -> ItemList:
         """
         Returns the project's inventory plans, each with all of its wells and their promotion status and the

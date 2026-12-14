@@ -75,8 +75,8 @@ class Exports(APIBase):
         wait for it with `wait_for_export_forecast_parameters`, or poll
         `get_export_forecast_parameters_by_job_id`. `data` takes `projectId`, `forecastId`, and optional
         `fileType`, `phases` (per-phase `startDate`), `adjustParameters` and `options` (`series`,
-        `wells`); `options.wells` limits the export to those wells. A body with `fileType: "csv"` is
-        accepted and still writes a `parquet` file.
+        `wells`); `options.wells` limits the export to those wells. A body with `fileType: "csv"` was
+        accepted and still wrote a `parquet` file.
 
         Since release 48.1 `options.wells` holds at most 25,000 wells (a longer list answers 400); more is
         refused with `ValueError` before any request.
@@ -162,7 +162,7 @@ class Exports(APIBase):
         from the first poll, then `successful`. A `successful` job's `result` has `fileUrls` (one signed
         download url per file, valid for 24 hours), `fileType`, `project`, `forecast` and `user`. A
         failed job, and a job id the server does not know, read as `status: "failed"` with HTTP 200; a
-        failed forecast-volumes job's `result` holds only `fileType`. Wait with
+        failed forecast-volumes job's `result` held only `fileType`. Wait with
         `wait_for_export_forecast_volumes`.
 
         Since release 48.1 a failed or expired export reads `failed` at once.
@@ -193,8 +193,8 @@ class Exports(APIBase):
         Starts an async export of an econ run's monthly results to a file and returns `{"jobId": ...}`;
         wait for it with `wait_for_export_econ_monthly`, or poll `get_export_econ_monthly_by_job_id`.
         `data` takes `projectId`, `scenarioId`, `runId`, and optional `fileType` and `timeZone`; the
-        export covers the whole run (the body has no well filter). A trigger can answer a 500 that does
-        not repeat on the next tries; a POST is not sent again, so that 500 is raised.
+        export covers the whole run (the body has no well filter). One trigger answered a 500 that did
+        not repeat on the next tries; a POST is not sent again, so such a 500 is raised.
 
         Since release 48.1 an econ export for a run with no output parquet is rejected with a clear error.
 

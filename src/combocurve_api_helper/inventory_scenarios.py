@@ -31,6 +31,8 @@ MAX_INVENTORY_LOOKUP_TABLE_UNASSIGN_WELLS = 500
 MAX_INVENTORY_QUALIFIER_DELETE_NAMES = 20
 
 
+# Provenance: 2026-12-08. One tenant answered every inventory route with 404 "Not Found"; another answered the
+# list and count calls with 200 but held no inventory objects, so no other route was exercised.
 class InventoryScenarios(APIBase):
     """
     Inventory scenarios of a project (ComboCurve release 48.1): scenarios built from inventory plans, which
@@ -40,8 +42,8 @@ class InventoryScenarios(APIBase):
     Econ model names in the assignment grid (`model`) and in a qualifier (`econModel`) are the camelCase
     form (`fluidModel`, `ownershipReversion`), as on regular scenarios.
 
-    These routes have not been exercised against a live API, so
-    nothing here is verified live; the behavior below is the Postman collection's and the release note's.
+    Only the list and count calls have answered live, and they found no inventory objects, so the behavior
+    below is the Postman collection's and the release note's, not verified live.
     """
 
     ######

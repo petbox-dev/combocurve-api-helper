@@ -222,7 +222,7 @@ def volumes_to_v1(volume_rows: ItemList) -> ItemList:
     """v2 volume rows in the v1 daily/monthly fit row shape.
 
     v2 leaves out a series with no fit and a phase with no fitted series; v1 returned `null` for
-    each. Values and dates are otherwise identical.
+    each. Values and dates are otherwise identical (compared on 200 monthly rows).
     """
     rows_v1: ItemList = []
     for row in volume_rows:
@@ -355,7 +355,8 @@ def representative_well_from_v2(well_row: Item, outputs_by_phase: Mapping[str, I
     1000; left out when the length is absent or zero); `forecastType` = `forecastType;forecastSubType`,
     plus `;basePhase` for a ratio output (`ratio.eur` is read). A phase with no output reads as v1
     gave it: `eur 0`, `eurPll 0`, `not_forecasted`, `hasForecast false`, `rep false`. `valid`,
-    `hasData` and (with no output) `dataFrequency` have no v2 source and are left out.
+    `hasData` and (with no output) `dataFrequency` have no v2 source and are left out. Compared with v1 for the
+    `best` series only.
     """
     excluded = well_row.get('excluded') is True
     length = well_row.get('perfLateralLength')

@@ -7,14 +7,14 @@ Opened: 2026-12-09
 
 `GeneralOptionsAssignments` (`general_options.py`) shipped with these items deferred:
 
-- **The wrong-type guard is unproven live.** `_require_general_options_model` refuses an id that is not a
-  general-options model of the project, on the reading that the assignment route would take another type's
-  id for its own type. No live probe records that. If the route rejects such an id (`EconTypeMismatch`), the
-  guard costs one list GET per write for nothing; if it accepts one, the 16 generated per-type assignment
-  wrappers have the same unguarded hazard and the check belongs in the generic by-type assignment methods
-  (one `get_econ_model_by_id` read of `econModelType`, not a list read).
-- Whether a delete for a model the scenario does not hold answers 204 or 404 is unverified (the docstring
-  says it changes nothing, not verified live).
+- An unassign that names a deleted model, a nonexistent id or another type's model is unprobed. (The client-side wrong-type guard was removed after a
+  2026-12-12 probe: the route answers 400 `EconTypeMismatch` for another type's model id.)
+- **The unassign route ignores its model id for general options (probed 2026-12-12).** Naming a model the
+  scenario does not hold unassigned the held model (204), and a `DELETE` on a scenario holding nothing
+  also answers 204 with `X-Delete-Count: 1`. The same route for capex checks the id (204, `X-Delete-Count: 0`,
+  nothing unassigned, with `wells` and with `allWells=true`), so this is specific to `general_options`;
+  a report to ComboCurve was drafted 2026-12-12. `unassign_scenario_general_options_model` takes the model id, as
+  the route does, sends it (stripped of surrounding whitespace) and documents the behavior. Revisit once ComboCurve answers the report.
 - `get_scenario_qualifiers_url` validates `econ_name` against all of `ECON_MODELS`, so
   `econ_name='GeneralOptions'` passes without the "not in list of valid names" warning although general
   options are not in `get_scenario_qualifiers`. What the route answers is unchecked.
@@ -29,8 +29,8 @@ Opened: 2026-12-09
 
 ## What would unblock it
 
-A dev session: probe a wrong-type id and a non-held delete. (`tests/test_general_options_live.py` passed again
-on 2026-12-12 after the review edits.)
+A decision on the two probe results above. (`tests/test_general_options_live.py` passed on 2026-12-12 before
+the rename to `unassign_scenario_general_options_model` and the guard removal; no later run is recorded.)
 
 ## Files
 

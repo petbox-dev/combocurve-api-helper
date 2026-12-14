@@ -465,7 +465,8 @@ class Root(APIBase):
         `project` without `forecast` is read as the server's project listing, and checked. Until ComboCurve
         48.1 that listing returned wrong rows above one page of 200 while its count stayed right (repeated and
         missing (forecast, well) pairs, or an early stop on a short page), and 3.3.0 and 3.3.1 read the
-        project one forecast at a time instead. Since 48.1 it is exact. The check stays: one
+        project one forecast at a time instead. Since 48.1 it was exact on the projects read (216 to 24,798
+        monthly rows, 216 to 3,983 daily rows). The check stays: one
         HEAD `count_root_forecast_daily_volumes({'project': P})`, then `RuntimeError` when the row total differs
         from it or a (forecast, well) pair is read twice (the old defect repeated and dropped pairs at an equal
         total). The count is not sent, and the total not checked, when any filter other than `project`, `take`
@@ -522,7 +523,8 @@ class Root(APIBase):
             self.get_root_forecast_daily_volumes_url, self.count_root_forecast_daily_volumes, filters
         )
 
-    # Provenance: the project count equals the sum of the per-forecast counts on every project, 2026-11-21.
+    # Provenance: the project count equals the sum of the per-forecast counts on every project examined (one tenant),
+    # 2026-11-21.
     def count_root_forecast_daily_volumes(self, filters: Optional[QueryFilters] = None) -> int:
         """
         Returns the number of forecast daily-volume documents matching `filters`, from the
@@ -604,7 +606,8 @@ class Root(APIBase):
             self.get_root_forecast_monthly_volumes_url, self.count_root_forecast_monthly_volumes, filters
         )
 
-    # Provenance: the project count equals the sum of the per-forecast counts on every project, 2026-11-21.
+    # Provenance: the project count equals the sum of the per-forecast counts on every project examined (one tenant),
+    # 2026-11-21.
     def count_root_forecast_monthly_volumes(self, filters: Optional[QueryFilters] = None) -> int:
         """
         Returns the number of forecast monthly-volume documents matching `filters`, from the

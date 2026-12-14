@@ -213,13 +213,15 @@ class Directional(APIBase):
     # record count, not a body size (300 records of 114 KB were refused, 250 of 95 KB accepted).
     def post_directional_surveys_batch(self, data: ItemList) -> list[WriteResponse]:
         """
-        Upserts several directional surveys in one request, one per well. Each record carries the same
+        Upserts several directional surveys, one per well, in requests of at most 250. Each record carries the same
         fields as the `post_directional_surveys` body (`chosenID`, `dataSource`, `spatialDataType`, the depth
         and coordinate arrays, and `projectID`). The response is 207 Multi-Status with one `results` entry
         per record, keyed by `chosenID`: a record the server refuses is reported there, not raised. An empty
         list raises `ValueError` before anything is sent. A `data` of more than 250 records is sent in requests
-        of 250, one envelope per request: the route answers a longer request with a whole-request 400
-        `RecordCountError`, and the records are independent, so a split is safe.
+        of 250, one envelope per request (read `successCount` and `failedCount` of every envelope, not only the
+        first): the route answers a longer request with a whole-request 400 `RecordCountError`, and the records
+        are independent, so a split is safe. If a later request fails, the earlier ones stay applied and their
+        envelopes are lost with the raised error; the route upserts, so sending the whole `data` again is safe.
 
         The well is found by `chosenID`, `dataSource` and `projectID`. A well with no survey gets one
         (`status` `created`, `code` 201); a well that has one has it replaced (`updated`, 200; the arrays are

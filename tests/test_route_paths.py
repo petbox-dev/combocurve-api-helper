@@ -54,7 +54,7 @@ _UNCHECKED_BY_DESIGN = (
     # 2026-12-09: scenario-level general options compose the by-type assignment routes (no builder of their own).
     'get_scenario_general_options_model',
     'put_scenario_general_options_model',
-    'delete_scenario_general_options_model',
+    'unassign_scenario_general_options_model',
     # 2026-11-12: the v1 compatibility fits wrappers link to the v2 fits/volumes/wells operations, which
     # their native v2 methods (`get_type_curve_volumes`, ..., checked here) send. No path of their own.
     'get_type_curve_daily_fits',

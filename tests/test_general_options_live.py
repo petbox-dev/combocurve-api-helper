@@ -72,13 +72,14 @@ def test_general_options_assign_read_and_unassign_round_trip(dev_api: ComboCurve
                 assert envelope['successCount'] == 1, envelope
                 assert _held_model_id(dev_api) == model_id
 
-                dev_api.delete_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, model_id)
+                dev_api.unassign_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, model_id)
                 assert _held_model_id(dev_api) is None
             finally:
-                # Unassign before the fixture deletes the model: a scenario left on a deleted model cannot be
-                # unassigned through the helper (it refuses an id that is not a model of the project).
+                # Unassign before the fixture deletes the model: `_held_model_id` reads the project's models, so a
+                # scenario left on a deleted model would read as holding none, and the restore below would skip it
+                # when the scenario held none before.
                 if _held_model_id(dev_api) == model_id:
-                    dev_api.delete_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, model_id)
+                    dev_api.unassign_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, model_id)
     finally:
         if original is not None and _held_model_id(dev_api) != original:
             dev_api.put_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, original)

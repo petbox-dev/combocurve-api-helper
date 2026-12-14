@@ -22,8 +22,8 @@ def _delete_filters(
     """Build the query string for a production DELETE.
 
     The production delete endpoints take `well`, `startDate` and `endDate` as
-    **query parameters**, not as a request body -- sending them as a body returns
-    `400 Bad Request`.
+    **query parameters**, not as a request body -- sending them as a body returned
+    `400 Bad Request` on the project monthly delete (the other three were not tried).
 
     `well` is REQUIRED and the dates are optional. Both published sources agree:
     the OpenAPI spec marks `well` `required: true` on all four delete routes, and
@@ -293,8 +293,8 @@ class Production(APIBase):
         and the rows are combined into one result, sorted by well then date. A comma-joined
         string is rejected by the API (400, not a valid ObjectId).
 
-        Note: this endpoint returns zero rows for every filter on a project whose wells are
-        all company-scoped -- the production lives on the company endpoint
+        Note: this endpoint was seen to return zero rows for every filter on a project whose
+        wells were all company-scoped (2026-09-07) -- the production lives on the company endpoint
         (`get_company_monthly_productions`), not the project one. If a project returns
         nothing here, read production from the company endpoint instead of looping per well.
 
@@ -411,8 +411,8 @@ class Production(APIBase):
         and the rows are combined into one result, sorted by well then date. A comma-joined
         string is rejected by the API (400, not a valid ObjectId).
 
-        Note: this endpoint returns zero rows for every filter on a project whose wells are
-        all company-scoped -- the production lives on the company endpoint
+        Note: this endpoint was seen to return zero rows for every filter on a project whose
+        wells were all company-scoped (2026-09-07) -- the production lives on the company endpoint
         (`get_company_daily_productions`), not the project one. If a project returns nothing
         here, read production from the company endpoint instead of looping per well.
 

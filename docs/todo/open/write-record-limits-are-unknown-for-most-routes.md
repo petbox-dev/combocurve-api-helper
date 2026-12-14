@@ -7,6 +7,8 @@ assignment writes) on scenarios, qualifiers, saved combos, scenario lookup table
 embedded lookup tables, forecast configurations, ownership qualifiers, econ models, econ-model assignments,
 forecasts and the 48.1 modules. Those caps come from documentation, not N+1 probes; routes still sending all
 records at once are the ones neither source states a cap for. Re-count the remaining call sites before closing.
+Updated: 2026-12-13 -- `directional.post_directional_surveys_batch` is split at 250 (`BATCH_WRITE_LIMIT`), a cap
+measured by an N+1 probe on 2026-12-10 (251 records answer 400 `RecordCountError`).
 
 ## What happens now
 

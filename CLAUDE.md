@@ -202,7 +202,7 @@ dev and delete them; the econ-settings test also needs `CC_DEV_ECON_CATEGORY` an
 well-calcs run on the first company well and the first project well of dev (`take=1`), which refreshes the
 calculated headers of those existing wells; it creates nothing (the project test needs `CC_DEV_PROJECT_ID`).
 `test_general_options_live.py` creates and deletes a throwaway general-options model, assigns it to the dev
-scenario and puts the scenario's own model back (needs `CC_DEV_PROJECT_ID` and `CC_DEV_SCENARIO_ID`).
+scenario, unassigns it and puts the scenario's own model back (needs `CC_DEV_PROJECT_ID` and `CC_DEV_SCENARIO_ID`).
 Production comments are enabled on
 dev since 2026-11-22 (they answered `ProductionCommentsDisabledError` before); the company-scope comment needs a
 company well, not a project well. The dev credentials

@@ -28,6 +28,10 @@ Pre-existing gaps found by the code-fix run on the missing-api-routes branch (20
 
 - `_request_items_pages_chunks` with an explicit `chunksize=0` and non-empty `data` sends a body-less request
   (`_request_batched` refuses a `chunksize` below 1 since 2026-11-22).
+- Blank and padded ids on the by-type assignment DELETE (2026-12-13): `delete_econ_model_assignments_by_type_by_id`
+  checks `scenario_id.strip()` but sends the unstripped value (`scenarioId=%20sc%20`), while
+  `unassign_scenario_general_options_model` sends it stripped (`APIBase._require_nonblank_id`). The url check
+  `_refuse_delete_of_a_blank_id` is one more blank-id form.
 - `typecurves._request_one_item` and `APIBase._send_for_item` are two single-object helpers; both now return
   `{}` for an empty success body, but they differ on a list body.
 

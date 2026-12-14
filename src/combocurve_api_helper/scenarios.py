@@ -493,9 +493,9 @@ class Scenarios(APIBase):
         `{"econModel": <camelCase econ name>, "name": ...}`.
 
         A qualifier name is at most 16 characters (ComboCurve 48.1 applies the UI's naming rules; a
-        longer one is a per-record 400 `ValueError` in the 207 envelope):
-        check `failedCount`. The route takes at most 340 records per request, so a longer
-        `data` is sent in requests of 340, one envelope per request.
+        longer one is a per-record 400 `ValueError` in the 207 envelope): check `failedCount`. The route
+        takes at most 340 records per request, so a longer `data` is sent in requests of 340, one envelope
+        per request.
 
         https://docs.api.combocurve.com/api/post-qualifiers-upsert
         """
@@ -708,8 +708,9 @@ class Scenarios(APIBase):
           one request and does not split a longer `data`, because a second request could leave the first
           one applied, which the all-or-nothing rule forbids;
         - a record without `allWells: true` whose `wellIds` is absent, empty, a bare `str`, or holds an
-          empty id (an unresolved lookup), as `delete_scenario_model_assignments` refuses. The server refuses
-          such a record too, with a 400 for the whole request, and removes nothing.
+          empty id (an unresolved lookup), as `delete_scenario_model_assignments` refuses. The server answers
+          400 and removes nothing for a single record with no wells (absent or empty `wellIds`); the bare
+          `str`, the empty id and a mixed batch were not sent to it.
 
         https://docs.api.combocurve.com/api/delete-scenario-econ-model-assignments
 
@@ -1008,8 +1009,9 @@ class Scenarios(APIBase):
           sends one request and does not split a longer `data`, because a second request could leave
           the first one applied, which the all-or-nothing rule forbids;
         - a record without `allWells: true` whose `wellIds` is absent, empty, a bare `str`, or holds
-          an empty id (an unresolved lookup). The server refuses such a record too, with a 400 for
-          the whole request, and clears nothing.
+          an empty id (an unresolved lookup). The server answers 400 and clears nothing for a single
+          record with no wells (absent or empty `wellIds`); the bare `str`, the empty id and a mixed
+          batch were not sent to it.
 
         https://docs.api.combocurve.com/api/delete-scenario-model-assignments
 
@@ -1163,7 +1165,8 @@ class Scenarios(APIBase):
         (`QualifierNotFound`); `Default` is accepted in every column.
 
         Without `qualifierName` the read returns only the column's **active** qualifier (the one
-        selected in the UI), not every qualifier. Pass `qualifierName` to read a given qualifier.
+        selected in the UI), not every qualifier (seen on the `forecast` column). Pass `qualifierName` to
+        read a given qualifier.
 
         https://docs.api.combocurve.com/api/get-scenario-lookup-tables-assignments
         """

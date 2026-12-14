@@ -329,9 +329,8 @@ class _EconModelMethodsBase(APIBase):
         empty string, or a string with an empty element between commas (`','`,
         `'a,'`). Each would send a blank well id; the route answers a blank
         `wells=` with 400 `RequestStructureError` (`` `` is not a valid
-        ObjectId ``) and deletes nothing. Leave
-        `wells` as `None` to send no well filter. The whitespace around each
-        id is stripped. A blank `scenario_id`, or a blank `qualifier_name`
+        ObjectId ``) and deletes nothing. Leave `wells` as `None` to send no
+        well filter. The whitespace around each id is stripped. A blank `scenario_id`, or a blank `qualifier_name`
         (leave it `None` for every qualifier), is refused the same way: the
         route may read it as absent and unassign more.
 

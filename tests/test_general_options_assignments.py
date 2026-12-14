@@ -1,7 +1,8 @@
 """Scenario-level general-options assignment: the PUT and DELETE it sends, the read through every model, and
-the guards that refuse a model of another type or a blank id. No live API."""
+the guard that refuses a blank id. No live API."""
 
 import pytest
+import requests
 from pytest import MonkeyPatch
 
 from combocurve_api_helper import ComboCurveAPI
@@ -36,47 +37,47 @@ def _held_by(scenario_id: str) -> FakeResponse:
 
 
 def test_assign_puts_one_scenario_level_record_to_the_general_options_route(monkeypatch: MonkeyPatch) -> None:
-    transport = install_recording_transport(monkeypatch, FakeResponse(200, [MODEL]), FakeResponse(207, ENVELOPE))
+    transport = install_recording_transport(monkeypatch, FakeResponse(207, ENVELOPE))
 
     result = _api().put_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, MODEL_ID)
 
     assert result == ENVELOPE
-    assert transport.calls[0].url == LIST_URL  # the guard reads the project's general-options models
-    put = transport.calls[-1]
+    assert len(transport.calls) == 1
+    put = transport.calls[0]
     assert (put.method, put.url) == ('PUT', ASSIGNMENTS_URL)
     assert put.body == [{'scenario': SCENARIO_ID, 'qualifierName': 'Default', 'allWells': False, 'wells': []}]
 
 
-def test_assign_refuses_a_model_that_is_not_a_general_options_model_before_any_write(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    transport = install_recording_transport(monkeypatch, FakeResponse(200, [MODEL]))
+def test_assign_raises_when_the_server_refuses_a_model_of_another_type(monkeypatch: MonkeyPatch) -> None:
+    transport = install_recording_transport(
+        monkeypatch, FakeResponse(400, {'name': 'EconTypeMismatch', 'message': 'not general-options'})
+    )
 
-    with pytest.raises(ValueError, match='not a general-options model'):
+    with pytest.raises(requests.HTTPError):
         _api().put_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, OTHER_MODEL_ID)
 
-    assert [call.method for call in transport.calls] == ['GET']
+    assert len(transport.calls) == 1
 
 
-def test_unassign_deletes_with_the_scenario_and_default_qualifier(monkeypatch: MonkeyPatch) -> None:
-    transport = install_recording_transport(monkeypatch, FakeResponse(200, [MODEL]), FakeResponse(204, None))
+def test_assign_returns_a_refused_record_in_the_envelope(monkeypatch: MonkeyPatch) -> None:
+    refused = {'successCount': 0, 'failedCount': 1, 'results': [{'status': 'Error', 'code': 400}]}
+    install_recording_transport(monkeypatch, FakeResponse(207, refused))
 
-    responses = _api().delete_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, MODEL_ID)
+    assert _api().put_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, MODEL_ID) == refused
+
+
+def test_unassign_sends_one_delete_naming_the_model_scenario_and_default_qualifier(monkeypatch: MonkeyPatch) -> None:
+    transport = install_recording_transport(monkeypatch, FakeResponse(204, None, headers={'X-Delete-Count': '1'}))
+
+    responses = _api().unassign_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, MODEL_ID)
 
     assert [response.status_code for response in responses] == [204]
-    assert transport.calls[0].url == LIST_URL  # the guard reads the project's general-options models
-    delete = transport.calls[-1]
+    assert responses[0].headers['X-Delete-Count'] == '1'
+    assert len(transport.calls) == 1
+    delete = transport.calls[0]
     assert delete.method == 'DELETE'
     assert delete.url == f'{ASSIGNMENTS_URL}?scenarioId={SCENARIO_ID}&qualifierName=Default'
-
-
-def test_unassign_refuses_a_model_that_is_not_a_general_options_model(monkeypatch: MonkeyPatch) -> None:
-    transport = install_recording_transport(monkeypatch, FakeResponse(200, [MODEL]))
-
-    with pytest.raises(ValueError, match='not a general-options model'):
-        _api().delete_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, OTHER_MODEL_ID)
-
-    assert [call.method for call in transport.calls] == ['GET']
+    assert delete.body is None
 
 
 @pytest.mark.parametrize('blank', ['', '   '])
@@ -88,28 +89,28 @@ def test_a_blank_id_is_refused_before_any_request(monkeypatch: MonkeyPatch, blan
     with pytest.raises(ValueError, match='scenario_id'):
         _api().put_scenario_general_options_model(PROJECT_ID, blank, MODEL_ID)
     with pytest.raises(ValueError, match='scenario_id'):
-        _api().delete_scenario_general_options_model(PROJECT_ID, blank, MODEL_ID)
+        _api().unassign_scenario_general_options_model(PROJECT_ID, blank, MODEL_ID)
 
     assert transport.calls == []
 
 
 def test_a_blank_model_id_is_refused_before_any_request(monkeypatch: MonkeyPatch) -> None:
-    transport = install_recording_transport(monkeypatch, FakeResponse(200, [MODEL]))
+    transport = install_recording_transport(monkeypatch)
 
     with pytest.raises(ValueError, match='model_id'):
         _api().put_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, ' ')
     with pytest.raises(ValueError, match='model_id'):
-        _api().delete_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, ' ')
+        _api().unassign_scenario_general_options_model(PROJECT_ID, SCENARIO_ID, ' ')
 
     assert transport.calls == []
 
 
 def test_ids_are_sent_without_their_surrounding_whitespace(monkeypatch: MonkeyPatch) -> None:
-    transport = install_recording_transport(monkeypatch, FakeResponse(200, [MODEL]), FakeResponse(207, ENVELOPE))
+    transport = install_recording_transport(monkeypatch, FakeResponse(207, ENVELOPE))
 
     _api().put_scenario_general_options_model(PROJECT_ID, f' {SCENARIO_ID} ', f' {MODEL_ID} ')
 
-    put = transport.calls[1]
+    put = transport.calls[0]
     assert put.url == ASSIGNMENTS_URL
     assert put.body == [{'scenario': SCENARIO_ID, 'qualifierName': 'Default', 'allWells': False, 'wells': []}]
 
@@ -154,17 +155,18 @@ def test_a_padded_scenario_id_still_finds_the_holder(monkeypatch: MonkeyPatch) -
 
 
 def test_unassign_sends_the_ids_without_their_surrounding_whitespace(monkeypatch: MonkeyPatch) -> None:
-    transport = install_recording_transport(monkeypatch, FakeResponse(200, [MODEL]), FakeResponse(204, None))
+    transport = install_recording_transport(monkeypatch, FakeResponse(204, None))
 
-    _api().delete_scenario_general_options_model(PROJECT_ID, f' {SCENARIO_ID} ', f' {MODEL_ID} ')
+    _api().unassign_scenario_general_options_model(PROJECT_ID, f' {SCENARIO_ID} ', f' {MODEL_ID} ')
 
-    assert transport.calls[-1].url == f'{ASSIGNMENTS_URL}?scenarioId={SCENARIO_ID}&qualifierName=Default'
+    assert len(transport.calls) == 1
+    assert transport.calls[0].url == f'{ASSIGNMENTS_URL}?scenarioId={SCENARIO_ID}&qualifierName=Default'
 
 
 def test_the_scenario_general_options_methods_are_on_the_public_client() -> None:
     for method_name in (
         'get_scenario_general_options_model',
         'put_scenario_general_options_model',
-        'delete_scenario_general_options_model',
+        'unassign_scenario_general_options_model',
     ):
         assert hasattr(ComboCurveAPI, method_name), method_name
