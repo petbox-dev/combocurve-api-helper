@@ -1,4 +1,4 @@
-__version__ = '3.3.1'
+__version__ = '3.4.0'
 
 from ._batch import BatchChunk as BatchChunk
 from ._batch import BatchProgressCallbackError as BatchProgressCallbackError

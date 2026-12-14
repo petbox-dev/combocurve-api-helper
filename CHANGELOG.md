@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-14
+
 Brings the helper in line with ComboCurve External API release 48.1 (2026-12) and with the per-request limits
 in ComboCurve's C# SDK docs (read 2026-12-08).
 
