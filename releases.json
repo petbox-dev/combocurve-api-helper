@@ -1,6 +1,20 @@
 {
   "combocurve-api-helper": [
     {
+      "version": "3.4.0",
+      "commit": "626613fb0e352a5bf72bb5c7f4a621d6c3dfc52d",
+      "date": "2026-12-14",
+      "target": "pypi",
+      "notes": "built from a clean tree at the pushed main commit; scripts/test.ps1 and the generator checks, python -m build (no cache or .pyc in wheel or sdist), twine upload -r pypi"
+    },
+    {
+      "version": "3.4.0",
+      "commit": "626613fb0e352a5bf72bb5c7f4a621d6c3dfc52d",
+      "date": "2026-12-14",
+      "target": "main",
+      "notes": "tag v3.4.0; the work commit a659197 carries Code-Fix: scoped (user ruled the major changes reviewed)"
+    },
+    {
       "version": "3.3.1",
       "commit": "a3c7c69747d1ff8c84ad1e3c20cfbdba3cfacb99",
       "date": "2026-11-22",
