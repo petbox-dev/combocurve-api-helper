@@ -1,3 +1,5 @@
+from typing import Optional
+
 from ._deprecation import warn_deprecated
 from .base import APIBase, Item
 
@@ -6,14 +8,26 @@ from .base import APIBase, Item
 #
 # Job statuses, seen live 2026-11-22: the forecast kinds read `running` from the first poll, then
 # `successful`; the econ kinds go `pending` -> `complete`. Both waiting statuses are
-# `base.RUNNING_JOB_STATUSES`, so the `wait_for_export_*` methods use `APIBase._wait_for_job`. A failed
-# export, and a job id the server does not know, read as `failed` (HTTP 200, not 404).
+# `base.RUNNING_JOB_STATUSES`, so the `wait_for_export_*` methods use `APIBase._wait_for_job`. What each job
+# read answered for a failed export and an unknown job id is in the Provenance comment above its method.
 
 # Longer than the 10 minutes after which the server marks an econ export that has written no file as
 # `failed` (the collection's description), so a wait sees that `failed` rather than timing out first.
 EXPORT_WAIT_TIMEOUT_SECONDS = 900.0
 EXPORT_POLL_SECONDS = 2.0
 EXPORT_WELLS_LIMIT = 25000  # wells per forecast-parameters or forecast-volumes export (release 48.1, 400 above)
+EXPORT_EXPIRATION_HOURS_MAX = 24  # `expirationHours` on the job reads: 1 to 24 (dev, 2026-12-14)
+
+
+# Provenance: dev, 2026-12-14 (read-only GETs of a job id that does not exist, on the econ-monthly and
+# forecast-volumes job reads): `expirationHours` of 1 and 24, and none, answered 200 `status: "failed"`; 0, 25 and
+# `x` answered 400 `InvalidExpirationHoursError` "expirationHours must be an integer between 1 and 24". The signed
+# url lifetime it sets was not observed (no export was made).
+def _expiration_hours_filter(expiration_hours: int) -> dict[str, str]:
+    """The `expirationHours` query filter of a v2 export job read, or `ValueError` for a value outside 1 to 24 (the
+    route's own range, which it answers with 400)."""
+    hours = APIBase._require_whole_number(expiration_hours, 'expiration_hours', 1, EXPORT_EXPIRATION_HOURS_MAX)
+    return {'expirationHours': str(hours)}
 
 
 class Exports(APIBase):
@@ -52,19 +66,34 @@ class Exports(APIBase):
         """
         return self._send_for_item('post', self.get_v2_export_url(kind), data)
 
-    def _get_v2_export(self, kind: str, job_id: str) -> Item:
+    def _get_v2_export(self, kind: str, job_id: str, expiration_hours: Optional[int] = None) -> Item:
         """
-        Returns the status/result of a v2 async export job of `kind` from its job id.
+        Returns the status/result of a v2 async export job of `kind` from its job id. `expiration_hours`, when
+        given, is sent as `expirationHours` after the check in `_expiration_hours_filter`.
         """
-        return self._send_for_item('get', self.get_v2_export_by_job_id_url(kind, job_id))
+        url = self.get_v2_export_by_job_id_url(kind, job_id)
+        if expiration_hours is not None:
+            url += self._build_params_string(_expiration_hours_filter(expiration_hours))
+        return self._send_for_item('get', url)
 
-    def _wait_for_v2_export(self, kind: str, job_id: str, timeout_seconds: float, poll_seconds: float) -> Item:
+    def _wait_for_v2_export(
+        self,
+        kind: str,
+        job_id: str,
+        timeout_seconds: float,
+        poll_seconds: float,
+        expiration_hours: Optional[int] = None,
+    ) -> Item:
         """
         Polls a v2 export job of `kind` until its status is no longer `pending` or `running`; returns the
-        last job read.
+        last job read. `expiration_hours`, when given, is sent on every poll; `_get_v2_export` checks it
+        (`_expiration_hours_filter`) before the first poll is sent.
         """
         return self._wait_for_job(
-            lambda: self._get_v2_export(kind, job_id), timeout_seconds, poll_seconds, f'{kind} export job {job_id}'
+            lambda: self._get_v2_export(kind, job_id, expiration_hours),
+            timeout_seconds,
+            poll_seconds,
+            f'{kind} export job {job_id}',
         )
 
     # Provenance: a body with `fileType: "csv"` was accepted and still wrote a `parquet` file (live 2026-11-22); a
@@ -76,7 +105,7 @@ class Exports(APIBase):
         `get_export_forecast_parameters_by_job_id`. `data` takes `projectId`, `forecastId`, and optional
         `fileType`, `phases` (per-phase `startDate`), `adjustParameters` and `options` (`series`,
         `wells`); `options.wells` limits the export to those wells. A body with `fileType: "csv"` was
-        accepted and still wrote a `parquet` file.
+        accepted and still wrote a `parquet` file (seen once).
 
         Since release 48.1 `options.wells` holds at most 25,000 wells (a longer list answers 400); more is
         refused with `ValueError` before any request.
@@ -95,18 +124,26 @@ class Exports(APIBase):
         return self._post_v2_export('forecast-parameters', data)
 
     # Provenance: seen live (2026-11-22): `running` from the first poll, then `successful` about 60 to 80 seconds after
-    # the trigger for one well.
-    def get_export_forecast_parameters_by_job_id(self, job_id: str) -> Item:
+    # the trigger for one well; that job's `result` held `fileUrls` signed with `X-Goog-Expires=86400`, `fileType`,
+    # `project`, `forecast` and `user`. A job id the server did not know read `status: "failed"` with HTTP 200, not
+    # 404 (same day).
+    def get_export_forecast_parameters_by_job_id(self, job_id: str, expiration_hours: Optional[int] = None) -> Item:
         """
-        Returns a forecast-parameters export job: `status`, `runDate` and `result`. The job reads `running` from
-        the first poll, then `successful`. A `successful` job's `result` has `fileUrls` (one signed download url
-        per file, valid for 24 hours: `X-Goog-Expires=86400`), `fileType`, `project`, `forecast` and `user`. A
-        failed job, and a job id the server does not know, read as `status: "failed"` with HTTP 200; the
-        `result` may carry an `error` message. Wait with `wait_for_export_forecast_parameters`.
+        Returns a forecast-parameters export job: `status`, `runDate` and `result`. In the export of one well that
+        was watched, the job read `running` from the first poll, then `successful`, and its `result` had
+        `fileUrls` (one signed download url per file, signed for 24 hours: `X-Goog-Expires=86400`), `fileType`,
+        `project`, `forecast` and `user`. A job id the server did not know read as `status: "failed"` with HTTP
+        200 in the probe, not 404; a failed job's `result` may carry an `error` message. Wait with
+        `wait_for_export_forecast_parameters`.
 
         Since release 48.1 a failed or expired export reads `failed` at once.
+
+        `expiration_hours` (1 to 24, sent as `expirationHours`) sets how long the signed `fileUrls` stay valid, as
+        ComboCurve's C# SDK documents it (default 24); that lifetime was not observed, only the 1 to 24 range was
+        verified. A value that is not a whole number from 1 to 24 is refused with `ValueError` before any request
+        (the route answers 0, 25 or a non-number with 400 `InvalidExpirationHoursError`).
         """
-        return self._get_v2_export('forecast-parameters', job_id)
+        return self._get_v2_export('forecast-parameters', job_id, expiration_hours)
 
     # Provenance: an export of one well took about 60 to 80 seconds (live 2026-11-22).
     def wait_for_export_forecast_parameters(
@@ -114,16 +151,22 @@ class Exports(APIBase):
         job_id: str,
         timeout_seconds: float = EXPORT_WAIT_TIMEOUT_SECONDS,
         poll_seconds: float = EXPORT_POLL_SECONDS,
+        expiration_hours: Optional[int] = None,
     ) -> Item:
         """
-        Polls `get_export_forecast_parameters_by_job_id` every `poll_seconds` until the job is no longer
-        `pending` or `running`, and returns it; check its `status`: `successful` for a good export (the
+        Polls `get_export_forecast_parameters_by_job_id` at growing intervals from `poll_seconds` until the job is no
+        longer `pending` or `running`, and returns it; check its `status`: `successful` for a good export (the
         file urls are in `result.fileUrls`), `failed` otherwise. Raises `TimeoutError` when it has not
         finished within `timeout_seconds`. Not an API route: it calls the job route repeatedly.
 
+        As a guide for `timeout_seconds`: an export of one well has taken about 60 to 80 seconds.
+
         Since release 48.1 a failed or expired export reads `failed` at once.
+
+        `expiration_hours` is sent on every poll, as the job read sends it (1 to 24; a value outside that range is
+        refused with `ValueError` before the first poll).
         """
-        return self._wait_for_v2_export('forecast-parameters', job_id, timeout_seconds, poll_seconds)
+        return self._wait_for_v2_export('forecast-parameters', job_id, timeout_seconds, poll_seconds, expiration_hours)
 
     # Provenance: the `failed` job with no `error` message for a `wells` id not in the forecast was seen live
     # 2026-11-22; a trigger naming a forecast or an econ run not in the project or scenario answered 404 (live
@@ -136,8 +179,8 @@ class Exports(APIBase):
         `phases`, `wells`, `fileType`, `mergeForecastAndProduction`, and `forecast` / `production`
         windows (`resolution`, `start`, `end`). Besides the trigger rate limit, the collection states a
         cap of 10 forecast-volume exports queued or running per tenant (429 beyond it). A `wells` id
-        that is not in the forecast is accepted at the trigger; the job then reads `failed` within
-        seconds, with no `error` message.
+        that is not in the forecast is accepted at the trigger; the job then read `failed` within
+        seconds, with no `error` message (seen once).
 
         Since release 48.1 `wells` holds at most 25,000 wells (a longer list answers 400); more is refused
         with `ValueError` before any request.
@@ -154,20 +197,25 @@ class Exports(APIBase):
         return self._post_v2_export('forecast-volumes', data)
 
     # Provenance: seen live (2026-11-22): `running` from the first poll, then `successful` about 60 to 80 seconds after
-    # the trigger for one well and one year of monthly volumes; a failed forecast-volumes job's `result` held only
-    # `fileType`.
-    def get_export_forecast_volumes_by_job_id(self, job_id: str) -> Item:
+    # the trigger for one well and one year of monthly volumes, with `result` keys `fileUrls`, `fileType`, `project`,
+    # `forecast` and `user`; a failed forecast-volumes job's `result` held only `fileType`. A job id the server did
+    # not know read `status: "failed"` with HTTP 200, not 404 (same day).
+    def get_export_forecast_volumes_by_job_id(self, job_id: str, expiration_hours: Optional[int] = None) -> Item:
         """
-        Returns a forecast-volumes export job: `status`, `runDate` and `result`. The job reads `running`
-        from the first poll, then `successful`. A `successful` job's `result` has `fileUrls` (one signed
-        download url per file, valid for 24 hours), `fileType`, `project`, `forecast` and `user`. A
-        failed job, and a job id the server does not know, read as `status: "failed"` with HTTP 200; a
-        failed forecast-volumes job's `result` held only `fileType`. Wait with
-        `wait_for_export_forecast_volumes`.
+        Returns a forecast-volumes export job: `status`, `runDate` and `result`. In the export of one well that
+        was watched, the job read `running` from the first poll, then `successful`, and its `result` had
+        `fileUrls` (one signed download url per file), `fileType`, `project`, `forecast` and `user`. The one
+        failed job seen held only `fileType` in its `result`. A job id the server did not know read as
+        `status: "failed"` with HTTP 200 in the probe, not 404. Wait with `wait_for_export_forecast_volumes`.
 
         Since release 48.1 a failed or expired export reads `failed` at once.
+
+        `expiration_hours` (1 to 24, sent as `expirationHours`) sets how long the signed `fileUrls` stay valid, as
+        ComboCurve's C# SDK documents it (default 24); that lifetime was not observed, only the 1 to 24 range was
+        verified. A value that is not a whole number from 1 to 24 is refused with `ValueError` before any request
+        (the route answers 0, 25 or a non-number with 400 `InvalidExpirationHoursError`).
         """
-        return self._get_v2_export('forecast-volumes', job_id)
+        return self._get_v2_export('forecast-volumes', job_id, expiration_hours)
 
     # Provenance: an export of one well took about 60 to 80 seconds (live 2026-11-22).
     def wait_for_export_forecast_volumes(
@@ -175,16 +223,22 @@ class Exports(APIBase):
         job_id: str,
         timeout_seconds: float = EXPORT_WAIT_TIMEOUT_SECONDS,
         poll_seconds: float = EXPORT_POLL_SECONDS,
+        expiration_hours: Optional[int] = None,
     ) -> Item:
         """
-        Polls `get_export_forecast_volumes_by_job_id` every `poll_seconds` until the job is no longer
-        `pending` or `running`, and returns it; check its `status`: `successful` for a good export (the
+        Polls `get_export_forecast_volumes_by_job_id` at growing intervals from `poll_seconds` until the job is no
+        longer `pending` or `running`, and returns it; check its `status`: `successful` for a good export (the
         file urls are in `result.fileUrls`), `failed` otherwise. Raises `TimeoutError` when it has not
         finished within `timeout_seconds`. Not an API route: it calls the job route repeatedly.
 
+        As a guide for `timeout_seconds`: an export of one well has taken about 60 to 80 seconds.
+
         Since release 48.1 a failed or expired export reads `failed` at once.
+
+        `expiration_hours` is sent on every poll, as the job read sends it (1 to 24; a value outside that range is
+        refused with `ValueError` before the first poll).
         """
-        return self._wait_for_v2_export('forecast-volumes', job_id, timeout_seconds, poll_seconds)
+        return self._wait_for_v2_export('forecast-volumes', job_id, timeout_seconds, poll_seconds, expiration_hours)
 
     # Provenance: one trigger answered a 500 that did not repeat on the next tries (live 2026-11-22); a trigger naming a
     # forecast or an econ run not in the project or scenario answered 404 (live 2026-11-22).
@@ -207,19 +261,27 @@ class Exports(APIBase):
         return self._post_v2_export('econ-monthly', data)
 
     # Provenance: seen live (2026-11-22): `pending`, then `complete` about 65 to 75 seconds after the first trigger for
-    # a small run; a second export of the same run read `complete` at the first poll.
-    def get_export_econ_monthly_by_job_id(self, job_id: str) -> Item:
+    # a small run, with `result` keys `fileUrls`, `fileType`, `project`, `scenario`, `run` and `user`; a second export
+    # of the same run read `complete` at the first poll. A job id the server did not know read `status: "failed"` with
+    # HTTP 200 and `result.error` `"Job <id> not found"` (same day).
+    def get_export_econ_monthly_by_job_id(self, job_id: str, expiration_hours: Optional[int] = None) -> Item:
         """
-        Returns an econ-monthly export job: `status`, `runDate` and `result`. The job reads `pending`, then
-        `complete` (not `successful`, as the forecast kinds). A `complete` job's `result` has `fileUrls` (one
-        signed download url per file, valid for 24 hours), `fileType`, `project`, `scenario`, `run` and `user`.
-        The server marks a job that writes no file within 10 minutes `failed` (the collection's description). A
-        job id the server does not know reads as `status: "failed"` with HTTP 200 and `result.error` `"Job <id>
-        not found"`. Wait with `wait_for_export_econ_monthly`.
+        Returns an econ-monthly export job: `status`, `runDate` and `result`. The first export watched read
+        `pending`, then `complete`; a second export of the same run read `complete` at the first poll. The final
+        status seen was `complete` (not `successful`, as the forecast kinds). The `complete` jobs seen had
+        `result` keys `fileUrls` (one signed download url per file), `fileType`, `project`, `scenario`, `run` and
+        `user`. The server marks a job that writes no file within 10 minutes `failed` (the collection's
+        description). A job id the server did not know read as `status: "failed"` with HTTP 200 and
+        `result.error` `"Job <id> not found"` in the probe. Wait with `wait_for_export_econ_monthly`.
 
         Since release 48.1 a failed or expired export reads `failed` at once.
+
+        `expiration_hours` (1 to 24, sent as `expirationHours`) sets how long the signed `fileUrls` stay valid, as
+        ComboCurve's C# SDK documents it (default 24); that lifetime was not observed, only the 1 to 24 range was
+        verified. A value that is not a whole number from 1 to 24 is refused with `ValueError` before any request
+        (the route answers 0, 25 or a non-number with 400 `InvalidExpirationHoursError`).
         """
-        return self._get_v2_export('econ-monthly', job_id)
+        return self._get_v2_export('econ-monthly', job_id, expiration_hours)
 
     # Provenance: a small run took about 65 to 75 seconds (live 2026-11-22).
     def wait_for_export_econ_monthly(
@@ -227,18 +289,24 @@ class Exports(APIBase):
         job_id: str,
         timeout_seconds: float = EXPORT_WAIT_TIMEOUT_SECONDS,
         poll_seconds: float = EXPORT_POLL_SECONDS,
+        expiration_hours: Optional[int] = None,
     ) -> Item:
         """
-        Polls `get_export_econ_monthly_by_job_id` every `poll_seconds` until the job is no longer
+        Polls `get_export_econ_monthly_by_job_id` at growing intervals from `poll_seconds` until the job is no longer
         `pending` or `running`, and returns it; check its `status`: `complete` for a good export (the file
         urls are in `result.fileUrls`), `failed` otherwise. Raises `TimeoutError` when it has not finished
         within `timeout_seconds`; the default (900) outlasts the server's 10-minute limit, so a stuck
         export comes back `failed` rather than as a timeout. Not an API route: it calls the job route
         repeatedly.
 
+        As a guide for `timeout_seconds`: an export of a small run has taken about 65 to 75 seconds.
+
         Since release 48.1 a failed or expired export reads `failed` at once.
+
+        `expiration_hours` is sent on every poll, as the job read sends it (1 to 24; a value outside that range is
+        refused with `ValueError` before the first poll).
         """
-        return self._wait_for_v2_export('econ-monthly', job_id, timeout_seconds, poll_seconds)
+        return self._wait_for_v2_export('econ-monthly', job_id, timeout_seconds, poll_seconds, expiration_hours)
 
     # Provenance: A trigger naming a forecast or an econ run not in the project or scenario answered 404 (live
     # 2026-11-22).
@@ -259,20 +327,27 @@ class Exports(APIBase):
         """
         return self._post_v2_export('econ-one-liners', data)
 
-    # Provenance: seen live (2026-11-22): `pending`, then `complete` about 70 seconds after the trigger for a small run.
-    def get_export_econ_one_liners_by_job_id(self, job_id: str) -> Item:
+    # Provenance: seen live (2026-11-22): `pending`, then `complete` about 70 seconds after the trigger for a small run,
+    # with `result` keys `fileUrls`, `fileType`, `projectId`, `scenarioId`, `runId` and `user`. A job id the server did
+    # not know read `status: "failed"` with HTTP 200 and `result.error` `"Job <id> not found"` (same day).
+    def get_export_econ_one_liners_by_job_id(self, job_id: str, expiration_hours: Optional[int] = None) -> Item:
         """
-        Returns an econ-one-liners export job: `status`, `runDate` and `result`. The job reads `pending`, then
-        `complete` (not `successful`, as the forecast kinds). A `complete` job's `result` has `fileUrls` (one
-        signed download url per file, valid for 24 hours), `fileType`, `projectId`, `scenarioId`, `runId` and
-        `user` (the econ monthly job names these `project`, `scenario`, `run`). The server marks a job that
-        writes no file within 10 minutes `failed` (the collection's description). A job id the server does not
-        know reads as `status: "failed"` with HTTP 200 and `result.error` `"Job <id> not found"`. Wait with
-        `wait_for_export_econ_one_liners`.
+        Returns an econ-one-liners export job: `status`, `runDate` and `result`. In the export of a small run that
+        was watched, the job read `pending`, then `complete` (not `successful`, as the forecast kinds), and its
+        `result` had `fileUrls` (one signed download url per file), `fileType`, `projectId`, `scenarioId`, `runId`
+        and `user` (the econ monthly job seen names these `project`, `scenario`, `run`). The server marks a job
+        that writes no file within 10 minutes `failed` (the collection's description). A job id the server did not
+        know read as `status: "failed"` with HTTP 200 and `result.error` `"Job <id> not found"` in the probe. Wait
+        with `wait_for_export_econ_one_liners`.
 
         Since release 48.1 a failed or expired export reads `failed` at once.
+
+        `expiration_hours` (1 to 24, sent as `expirationHours`) sets how long the signed `fileUrls` stay valid, as
+        ComboCurve's C# SDK documents it (default 24); that lifetime was not observed, only the 1 to 24 range was
+        verified. A value that is not a whole number from 1 to 24 is refused with `ValueError` before any request
+        (the route answers 0, 25 or a non-number with 400 `InvalidExpirationHoursError`).
         """
-        return self._get_v2_export('econ-one-liners', job_id)
+        return self._get_v2_export('econ-one-liners', job_id, expiration_hours)
 
     # Provenance: a small run took about 70 seconds (live 2026-11-22).
     def wait_for_export_econ_one_liners(
@@ -280,18 +355,24 @@ class Exports(APIBase):
         job_id: str,
         timeout_seconds: float = EXPORT_WAIT_TIMEOUT_SECONDS,
         poll_seconds: float = EXPORT_POLL_SECONDS,
+        expiration_hours: Optional[int] = None,
     ) -> Item:
         """
-        Polls `get_export_econ_one_liners_by_job_id` every `poll_seconds` until the job is no longer
+        Polls `get_export_econ_one_liners_by_job_id` at growing intervals from `poll_seconds` until the job is no longer
         `pending` or `running`, and returns it; check its `status`: `complete` for a good export (the file
         urls are in `result.fileUrls`), `failed` otherwise. Raises `TimeoutError` when it has not finished
         within `timeout_seconds`; the default (900) outlasts the server's 10-minute limit, so a stuck
         export comes back `failed` rather than as a timeout. Not an API route: it calls the job route
         repeatedly.
 
+        As a guide for `timeout_seconds`: an export of a small run has taken about 70 seconds.
+
         Since release 48.1 a failed or expired export reads `failed` at once.
+
+        `expiration_hours` is sent on every poll, as the job read sends it (1 to 24; a value outside that range is
+        refused with `ValueError` before the first poll).
         """
-        return self._wait_for_v2_export('econ-one-liners', job_id, timeout_seconds, poll_seconds)
+        return self._wait_for_v2_export('econ-one-liners', job_id, timeout_seconds, poll_seconds, expiration_hours)
 
     def post_export(self, data: Item) -> Item:
         """

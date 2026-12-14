@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Literal, cast
 import requests
 from requests.structures import CaseInsensitiveDict
 
-from .base import LIST_SORT_ORDER, WELL_LIST_SORT_ORDER, APIBase, Item, ItemList, WriteResponse
+from .base import LIST_SORT_ORDER, WELL_LIST_SORT_ORDER, APIBase, Item, ItemList, WriteResponse, _error_body
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -36,14 +36,9 @@ LOOKUP_TABLE_BATCH_LIMIT = 500
 
 
 def _error_name(response: requests.Response | None) -> str | None:
-    """The `name` field of a JSON error body, or None."""
-    if response is None:
-        return None
-    try:
-        payload = response.json()
-    except ValueError:
-        return None
-    name = payload.get('name') if isinstance(payload, dict) else None
+    """The `name` field of a JSON error body (`base._error_body`), or None."""
+    payload = _error_body(response)
+    name = payload.get('name') if payload is not None else None
     return name if isinstance(name, str) else None
 
 
@@ -103,20 +98,6 @@ class TypeCurves(APIBase):
         """Returns the v2 API url of one type-curve lookup table."""
         return f'{self.get_type_curve_lookup_tables_url(project_id)}/{lookup_table_id}'
 
-    ##########
-    # Plumbing
-    ##########
-
-    def _request_one_item(self, method: str, url: str, body: Item | None = None) -> Item:
-        """Send one request whose response body is one JSON object; `{}` for an empty body."""
-        response = self._request_with_retry(method, url, json_body=body)
-        response.raise_for_status()
-        try:
-            payload = response.json()
-        except ValueError:
-            return {}
-        return cast('Item', payload) if isinstance(payload, dict) else {}
-
     ###########
     # API calls
     ###########
@@ -145,6 +126,10 @@ class TypeCurves(APIBase):
                 "excludedWells": [
                     "string"
                 ],
+                "tags": [
+                    "string"
+                ],
+                "repDataRequirement": "either_have_prod_or_forecast",
                 "createdAt": "2020-01-01",
                 "updatedAt": "2020-01-01"
             }
@@ -174,18 +159,22 @@ class TypeCurves(APIBase):
             "id": "5e272d38b78910dd2a1bd691",
             "project": "string",
             "forecast": "string",
-            "forecastSeries": "P10",
+            "forecastSeries": "best",
             "wells": [
                 "string"
             ],
             "excludedWells": [
                 "string"
             ],
+            "tags": [
+                "string"
+            ],
+            "repDataRequirement": "must_have_prod",
             "createdAt": "2020-01-01",
             "updatedAt": "2020-01-01"
         }
         """
-        return self._request_one_item('get', self.get_type_curve_by_id_url(project_id, type_curve_id))
+        return self._send_for_item('get', self.get_type_curve_by_id_url(project_id, type_curve_id))
 
     def post_type_curve(self, project_id: str, data: Item) -> Item:
         """
@@ -204,7 +193,11 @@ class TypeCurves(APIBase):
             ],
             "excludedWells": [
                 "string"
-            ]
+            ],
+            "tags": [
+                "string"
+            ],
+            "repDataRequirement": "must_have_forecast"
         }
 
         Example response:
@@ -213,18 +206,22 @@ class TypeCurves(APIBase):
             "id": "5e272d38b78910dd2a1bd691",
             "project": "string",
             "forecast": "string",
-            "forecastSeries": "P10",
+            "forecastSeries": "best",
             "wells": [
                 "string"
             ],
             "excludedWells": [
                 "string"
             ],
+            "tags": [
+                "string"
+            ],
+            "repDataRequirement": "must_have_prod",
             "createdAt": "2020-01-01",
             "updatedAt": "2020-01-01"
         }
         """
-        return self._request_one_item('post', self.get_type_curves_url(project_id), data)
+        return self._send_for_item('post', self.get_type_curves_url(project_id), data)
 
     def post_type_curves(self, project_id: str, data: ItemList) -> list[WriteResponse]:
         """
@@ -244,7 +241,11 @@ class TypeCurves(APIBase):
                 ],
                 "excludedWells": [
                     "string"
-                ]
+                ],
+                "tags": [
+                    "string"
+                ],
+                "repDataRequirement": "must_have_prod_and_forecast"
             }
         ]
 
@@ -289,13 +290,17 @@ class TypeCurves(APIBase):
         {
             "name": "Example",
             "forecast": "string",
-            "forecastSeries": "P90",
+            "forecastSeries": "P10",
             "wells": [
                 "string"
             ],
             "excludedWells": [
                 "string"
-            ]
+            ],
+            "tags": [
+                "string"
+            ],
+            "repDataRequirement": "either_have_prod_or_forecast"
         }
 
         Example response:
@@ -304,18 +309,22 @@ class TypeCurves(APIBase):
             "id": "5e272d38b78910dd2a1bd691",
             "project": "string",
             "forecast": "string",
-            "forecastSeries": "P10",
+            "forecastSeries": "best",
             "wells": [
                 "string"
             ],
             "excludedWells": [
                 "string"
             ],
+            "tags": [
+                "string"
+            ],
+            "repDataRequirement": "must_have_prod",
             "createdAt": "2020-01-01",
             "updatedAt": "2020-01-01"
         }
         """
-        return self._request_one_item('patch', self.get_type_curve_by_id_url(project_id, type_curve_id), data)
+        return self._send_for_item('patch', self.get_type_curve_by_id_url(project_id, type_curve_id), data)
 
     def patch_type_curves(self, project_id: str, data: ItemList) -> list[WriteResponse]:
         """
@@ -330,13 +339,17 @@ class TypeCurves(APIBase):
                 "id": "5e272d38b78910dd2a1bd691",
                 "name": "Example",
                 "forecast": "string",
-                "forecastSeries": "P50",
+                "forecastSeries": "P90",
                 "wells": [
                     "string"
                 ],
                 "excludedWells": [
                     "string"
-                ]
+                ],
+                "tags": [
+                    "string"
+                ],
+                "repDataRequirement": "must_have_forecast"
             }
         ]
 
@@ -382,7 +395,7 @@ class TypeCurves(APIBase):
 
         https://docs.api.combocurve.com/api/delete-v2-type-curves
         """
-        filters = self._require_any_filter({'name': name, 'id': id}, 'name or id')
+        filters = self._require_any_filter({'name': ('name', name), 'id': ('id', id)}, 'name or id', names={'name'})
         try:
             return self._delete_headers(self.get_type_curves_url(project_id, filters))
         except requests.HTTPError as error:
@@ -416,7 +429,7 @@ class TypeCurves(APIBase):
 
         The example is large; see it on the docs page linked above.
         """
-        return self._request_one_item('get', self.get_type_curve_fits_url(project_id, type_curve_id, phases))
+        return self._send_for_item('get', self.get_type_curve_fits_url(project_id, type_curve_id, phases))
 
     # Provenance: the delete of a stored phase left out of `data` was seen live 2026-11-05.
     def put_type_curve_fits(self, project_id: str, type_curve_id: str, data: Item) -> Item:
@@ -433,7 +446,7 @@ class TypeCurves(APIBase):
 
         The example is large; see it on the docs page linked above.
         """
-        return self._request_one_item('put', self.get_type_curve_fits_url(project_id, type_curve_id), data)
+        return self._send_for_item('put', self.get_type_curve_fits_url(project_id, type_curve_id), data)
 
     def get_type_curve_normalization(
         self, project_id: str, type_curve_id: str, phases: Sequence[Phase] | None = None
@@ -446,7 +459,7 @@ class TypeCurves(APIBase):
         The example is large; see it on the docs page linked above.
         """
         url = self.get_type_curve_normalization_url(project_id, type_curve_id, phases)
-        return self._request_one_item('get', url)
+        return self._send_for_item('get', url)
 
     def put_type_curve_normalization(self, project_id: str, type_curve_id: str, data: Item) -> Item:
         """
@@ -463,7 +476,7 @@ class TypeCurves(APIBase):
         The example is large; see it on the docs page linked above.
         """
         url = self.get_type_curve_normalization_url(project_id, type_curve_id)
-        return self._request_one_item('put', url, data)
+        return self._send_for_item('put', url, data)
 
     def get_type_curve_volumes(self, project_id: str, type_curve_id: str, resolution: Resolution) -> ItemList:
         """
@@ -540,30 +553,31 @@ class TypeCurves(APIBase):
                         "filter": [
                             {
                                 "key": "string",
-                                "operator": "greater_than_equal",
+                                "operator": "not_equal",
                                 "value": {
                                     "description": "Value to compare against. Dates use `YYYY-MM-DD`."
                                 }
                             }
                         ],
                         "typeCurve": "string",
-                        "applySeries": "best",
+                        "applySeries": "P90",
                         "fpdSource": "first_prod_date",
                         "fixedDate": "2020-01-01",
                         "riskFactorPeakOil": 123.45,
                         "riskFactorPeakGas": 123.45,
                         "riskFactorPeakWater": 123.45,
                         "normalization": {
-                            "source": "shared",
-                            "preset": "string"
+                            "source": "own",
+                            "preset": "string",
+                            "presetName": "string"
                         }
                     }
                 ],
                 "id": "5e272d38b78910dd2a1bd691",
                 "project": "string",
                 "createdBy": "string",
-                "createdAt": "2020-01-01",
-                "updatedAt": "2020-01-01",
+                "createdAt": "2020-01-01T00:00:00.000Z",
+                "updatedAt": "2020-01-01T00:00:00.000Z",
                 "copiedFrom": "string",
                 "tags": [
                     "string"
@@ -599,30 +613,31 @@ class TypeCurves(APIBase):
                     "filter": [
                         {
                             "key": "string",
-                            "operator": "equal",
+                            "operator": "less_than_equal",
                             "value": {
                                 "description": "Value to compare against. Dates use `YYYY-MM-DD`."
                             }
                         }
                     ],
                     "typeCurve": "string",
-                    "applySeries": "P50",
-                    "fpdSource": "first_prod_date_daily_calc",
+                    "applySeries": "P10",
+                    "fpdSource": "first_prod_date_monthly_calc",
                     "fixedDate": "2020-01-01",
                     "riskFactorPeakOil": 123.45,
                     "riskFactorPeakGas": 123.45,
                     "riskFactorPeakWater": 123.45,
                     "normalization": {
                         "source": "shared",
-                        "preset": "string"
+                        "preset": "string",
+                        "presetName": "string"
                     }
                 }
             ],
             "id": "5e272d38b78910dd2a1bd691",
             "project": "string",
             "createdBy": "string",
-            "createdAt": "2020-01-01",
-            "updatedAt": "2020-01-01",
+            "createdAt": "2020-01-01T00:00:00.000Z",
+            "updatedAt": "2020-01-01T00:00:00.000Z",
             "copiedFrom": "string",
             "tags": [
                 "string"
@@ -631,7 +646,7 @@ class TypeCurves(APIBase):
         }
         """
         url = self.get_type_curve_lookup_table_by_id_url(project_id, lookup_table_id)
-        return self._request_one_item('get', url)
+        return self._send_for_item('get', url)
 
     # Provenance: the `caseInsensitiveMatching` default of `true` was seen live 2026-11-05.
     def post_type_curve_lookup_table(self, project_id: str, data: Item) -> Item:
@@ -681,30 +696,31 @@ class TypeCurves(APIBase):
                     "filter": [
                         {
                             "key": "string",
-                            "operator": "equal",
+                            "operator": "less_than_equal",
                             "value": {
                                 "description": "Value to compare against. Dates use `YYYY-MM-DD`."
                             }
                         }
                     ],
                     "typeCurve": "string",
-                    "applySeries": "P50",
-                    "fpdSource": "first_prod_date_daily_calc",
+                    "applySeries": "P10",
+                    "fpdSource": "first_prod_date_monthly_calc",
                     "fixedDate": "2020-01-01",
                     "riskFactorPeakOil": 123.45,
                     "riskFactorPeakGas": 123.45,
                     "riskFactorPeakWater": 123.45,
                     "normalization": {
                         "source": "shared",
-                        "preset": "string"
+                        "preset": "string",
+                        "presetName": "string"
                     }
                 }
             ],
             "id": "5e272d38b78910dd2a1bd691",
             "project": "string",
             "createdBy": "string",
-            "createdAt": "2020-01-01",
-            "updatedAt": "2020-01-01",
+            "createdAt": "2020-01-01T00:00:00.000Z",
+            "updatedAt": "2020-01-01T00:00:00.000Z",
             "copiedFrom": "string",
             "tags": [
                 "string"
@@ -712,7 +728,7 @@ class TypeCurves(APIBase):
             "caseInsensitiveMatching": true
         }
         """
-        return self._request_one_item('post', self.get_type_curve_lookup_tables_url(project_id), data)
+        return self._send_for_item('post', self.get_type_curve_lookup_tables_url(project_id), data)
 
     def post_type_curve_lookup_tables(self, project_id: str, data: ItemList) -> list[WriteResponse]:
         """
@@ -905,30 +921,31 @@ class TypeCurves(APIBase):
                     "filter": [
                         {
                             "key": "string",
-                            "operator": "equal",
+                            "operator": "less_than_equal",
                             "value": {
                                 "description": "Value to compare against. Dates use `YYYY-MM-DD`."
                             }
                         }
                     ],
                     "typeCurve": "string",
-                    "applySeries": "P50",
-                    "fpdSource": "first_prod_date_daily_calc",
+                    "applySeries": "P10",
+                    "fpdSource": "first_prod_date_monthly_calc",
                     "fixedDate": "2020-01-01",
                     "riskFactorPeakOil": 123.45,
                     "riskFactorPeakGas": 123.45,
                     "riskFactorPeakWater": 123.45,
                     "normalization": {
                         "source": "shared",
-                        "preset": "string"
+                        "preset": "string",
+                        "presetName": "string"
                     }
                 }
             ],
             "id": "5e272d38b78910dd2a1bd691",
             "project": "string",
             "createdBy": "string",
-            "createdAt": "2020-01-01",
-            "updatedAt": "2020-01-01",
+            "createdAt": "2020-01-01T00:00:00.000Z",
+            "updatedAt": "2020-01-01T00:00:00.000Z",
             "copiedFrom": "string",
             "tags": [
                 "string"
@@ -937,7 +954,7 @@ class TypeCurves(APIBase):
         }
         """
         url = self.get_type_curve_lookup_table_by_id_url(project_id, lookup_table_id)
-        return self._request_one_item('put', url, data)
+        return self._send_for_item('put', url, data)
 
     def delete_type_curve_lookup_table_by_id(self, project_id: str, lookup_table_id: str) -> CaseInsensitiveDict[str]:
         """

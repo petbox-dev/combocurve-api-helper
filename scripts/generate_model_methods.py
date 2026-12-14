@@ -95,9 +95,14 @@ ASSIGN = """
     def delete_{method_base}_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        \"\"\"Unassigns one {econ_model_type} model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        \"\"\"
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "{econ_model_type}", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "{econ_model_type}", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 """
 
 

@@ -1509,19 +1509,19 @@ class ProposedWells(APIBase):
         Deletes the proposed wells of the project's inventory plans that match the selector, with their sticks
         and dependent data; a well whose promotion is in progress is skipped. The route requires `id`, or
         `dataSource` together with `chosenID`. The three arguments are keyword-only, and the helper refuses
-        before sending: no selector at all, a blank value (it is dropped, so a blank `chosen_id` with a real
-        `data_source` would otherwise reach the route as a one-filter delete), `proposed_well_id` together with
+        before sending: no selector at all, a blank value (if it were dropped, a blank `chosen_id` with a real
+        `data_source` would reach the route as a one-filter delete), `proposed_well_id` together with
         `chosen_id` or `data_source`, and `chosen_id` without `data_source` or the reverse. Returns the headers
         of the 204 response (`X-Delete-Count` holds the number deleted).
 
         https://docs.api.combocurve.com/api/delete-project-inventory-proposed-wells
         """
-        selector = {'id': proposed_well_id, 'chosenID': chosen_id, 'dataSource': data_source}
-        for argument, value in selector.items():
-            if value is not None and not value.strip():
-                raise ValueError(f'{argument} is blank; pass a value or leave it out')
         filters = self._require_any_filter(
-            {key: value.strip() for key, value in selector.items() if value},
+            {
+                'id': ('proposed_well_id', proposed_well_id),
+                'chosenID': ('chosen_id', chosen_id),
+                'dataSource': ('data_source', data_source),
+            },
             'proposed_well_id, or chosen_id with data_source',
         )
         if 'id' in filters and len(filters) > 1:

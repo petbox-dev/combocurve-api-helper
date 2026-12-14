@@ -1,6 +1,6 @@
 """Unit tests for the v2/v1 export wrappers (exports.py) -- no live API.
 
-Answers requests.request (the transport's one send call) from the shared recording transport so we
+Answers `_transport._http_request` (the transport's one send call) from the shared recording transport so we
 verify URL construction, the per-kind -> URL mapping, and the raw-request delegation deterministically
 (the one new module with logic beyond a thin URL-build-and-dispatch wrapper).
 """
@@ -150,7 +150,7 @@ def test_wait_for_export_polls_the_job_route_until_it_finishes(monkeypatch: Monk
     assert job['status'] == GOOD_STATUS[kind]
     assert job['result'] == {'fileUrls': ['u']}
     assert transport.methods_and_urls == [('GET', f'{V2}/exports/{kind}/JOB123')] * 3
-    assert sleeps == [1.5, 1.5]
+    assert sleeps == [1.5, 2.25]  # the first pause is `poll_seconds`; each grows by half
 
 
 @pytest.mark.parametrize('kind', sorted(KINDS))

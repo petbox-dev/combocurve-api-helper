@@ -1,7 +1,9 @@
 __version__ = '3.3.1'
 
 from ._batch import BatchChunk as BatchChunk
+from ._batch import BatchProgressCallbackError as BatchProgressCallbackError
 from ._batch import BatchWriteResult as BatchWriteResult
+from ._partial_write import PartialWriteError as PartialWriteError
 from .auth import ComboCurveAuthError as ComboCurveAuthError
 
 # Explicit re-export (`as`) so downstream `mypy --strict`

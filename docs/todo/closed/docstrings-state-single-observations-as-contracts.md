@@ -1,5 +1,8 @@
 # Docstrings state single observations as contracts
 
+Closed: 2026-12-14 -- settled by: the rule is in `CLAUDE.md` (a docstring keeps the date-free scope of its evidence; the date and probe details stay in the `# Provenance:` comment); a date-free qualifier restored at every site listed, a sweep of production.py, and the minor items fixed
+If this was wrong, you will see: a `help()` text that states one observation as a contract, or a docstring that says more than the `# Provenance:` comment above it records
+
 Severity: low
 Opened: 2026-12-13
 

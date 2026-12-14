@@ -110,7 +110,7 @@ def test_wait_polls_until_the_job_is_final(monkeypatch: MonkeyPatch, scope: str)
         job = api.wait_for_project_well_calcs_run(PROJECT_ID, JOB_ID, poll_seconds=1.0)
     assert job['status'] == 'successful'
     assert len(recorder.calls) == 3
-    assert clock.sleeps == [1.0, 1.0]
+    assert clock.sleeps == [1.0, 1.5]  # the first pause is `poll_seconds`; each grows by half
 
 
 def test_wait_times_out(monkeypatch: MonkeyPatch) -> None:

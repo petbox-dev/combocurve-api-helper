@@ -2,7 +2,7 @@ from typing import Optional
 
 from requests import Response
 
-from .base import Item, WriteResponse
+from .base import Item, ItemList, WriteResponse
 from .models import Models
 
 # The only qualifier a general-options assignment carries. The route does not check the name and the read-back
@@ -28,6 +28,19 @@ class GeneralOptionsAssignments(Models):
     (`discountDate`, the BOE conversions) but no model id or name and not the discount rates; the one-liner
     export (`post_export_econ_one_liners`, parquet) adds `first_discount_rate` and `second_discount_rate`.
     """
+
+    # Provenance: dev 2026-12-09. A model read with `get_general_options_models` had 15 `discountTable.discounts`
+    # rows; posting that body back was refused until a 16th row, `{'discountTable': 0}`, was put first.
+    def post_general_options_models(self, project_id: str, data: ItemList) -> list[WriteResponse]:
+        """
+        Creates general-options models in a project; one 207 envelope per request of up to 500 models.
+
+        **The read and the write disagreed on the discount table in the model probed.** That model read back
+        with 15 rows in `discountTable.discounts`, and the write refused its body until it held 16. To create a
+        model from such a read, put a first row `{'discountTable': 0}` in front of the 15 read rows. The helper
+        does not add it: it does not change a body it is given.
+        """
+        return self.post_econ_models_by_type(project_id, GENERAL_OPTIONS_ECON_MODEL_TYPE, data)
 
     # Provenance: 2026-12-09. On the assignment read, `scenarioId` and `scenario` answered 400, and the documented
     # `scenarios` filter returned nothing for an assigned model.
@@ -96,9 +109,9 @@ class GeneralOptionsAssignments(Models):
         model in the route (see below). Returns the one response (204) in a list, as
         `delete_econ_model_assignments_by_type_by_id` does.
 
-        **ComboCurve does not check `model_id` against the model the scenario holds** (unlike the same route for
-        capex): it unassigns whichever general-options model the scenario holds, and answers 204 with
-        `X-Delete-Count: 1` even when the scenario holds none. Read the held model with
+        **ComboCurve did not check `model_id` against the model the scenario holds in the probe** (unlike the
+        same route for capex): it unassigned whichever general-options model the scenario held, and answered 204
+        with `X-Delete-Count: 1` when the scenario held none. Read the held model with
         `get_scenario_general_options_model` first when that matters.
 
         https://docs.api.combocurve.com/api/delete-econ-model-assignment-delete

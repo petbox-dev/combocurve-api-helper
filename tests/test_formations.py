@@ -260,7 +260,7 @@ def test_wait_for_formations_job_polls_the_job_route_until_it_finishes(monkeypat
         job = api.wait_for_project_formations_job(PROJECT_ID, JOB_ID, poll_seconds=1.5)
     assert job['status'] == 'successful'
     assert [(call.method, call.url) for call in recorder.calls] == [('GET', f'{_scope_url(scope)}/jobs/{JOB_ID}')] * 3
-    assert sleeps == [1.5, 1.5]
+    assert sleeps == [1.5, 2.25]  # the first pause is `poll_seconds`; each grows by half
 
 
 def test_wait_for_formations_job_raises_at_the_timeout(monkeypatch: MonkeyPatch) -> None:

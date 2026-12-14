@@ -45,9 +45,7 @@ from typing import Any, NamedTuple, Union
 from unittest import mock
 from urllib.parse import urlsplit
 
-import requests
-
-from combocurve_api_helper import ComboCurveAPI, base
+from combocurve_api_helper import ComboCurveAPI, _transport, base
 from tests.http_fakes import FakeResponse, make_offline_api
 from tests.postman_collection import PLACEHOLDER, Operation, normalized_segments
 
@@ -83,10 +81,12 @@ ARGUMENT_OVERRIDES: dict[str, dict[str, Any]] = {
     'delete_project_company_wells': {'well_id': PLACEHOLDER},
     'delete_project_wells': {'well_id': PLACEHOLDER},
     'delete_scenarios': {'scenario_id': PLACEHOLDER},
-    'delete_scenario_model_assignments': {'data': [{'id': PLACEHOLDER, 'allWells': True}]},
-    'delete_scenario_econ_model_assignments': {'data': [{'id': PLACEHOLDER, 'allWells': True}]},
-    'delete_inventory_scenario_model_assignments': {'data': [{'id': PLACEHOLDER, 'allWells': True}]},
-    'delete_inventory_scenario_econ_model_assignments': {'data': [{'id': PLACEHOLDER, 'allWells': True}]},
+    'delete_scenario_model_assignments': {'data': [{'id': PLACEHOLDER, 'model': 'capex', 'allWells': True}]},
+    'delete_scenario_econ_model_assignments': {'data': [{'id': PLACEHOLDER, 'model': 'capex', 'allWells': True}]},
+    'delete_inventory_scenario_model_assignments': {'data': [{'id': PLACEHOLDER, 'model': 'capex', 'allWells': True}]},
+    'delete_inventory_scenario_econ_model_assignments': {
+        'data': [{'id': PLACEHOLDER, 'model': 'capex', 'allWells': True}]
+    },
     'delete_type_curves': {'id': PLACEHOLDER},
     'get_project_custom_columns': {'custom_column': 'headers'},
     'count_root_forecast_daily_volumes': {'filters': {'project': PLACEHOLDER}},
@@ -217,7 +217,7 @@ class _TooManyRequests(Exception):
 
 
 class Recorder:
-    """Stands in for `requests.request`: records (VERB, normalized path) and answers 200."""
+    """Stands in for `_transport._http_request`: records (VERB, normalized path) and answers 200."""
 
     def __init__(self) -> None:
         # Every (VERB, normalized path) the method being called has sent so far.
@@ -246,7 +246,7 @@ class Recorder:
 def recording_requests() -> Iterator[Recorder]:
     """Route every request to a `Recorder` and make retry pauses instant, for the duration of the block."""
     recorder = Recorder()
-    with mock.patch.object(requests, 'request', recorder), mock.patch('time.sleep', lambda seconds: None):
+    with mock.patch.object(_transport, '_http_request', recorder), mock.patch('time.sleep', lambda seconds: None):
         yield recorder
 
 

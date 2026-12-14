@@ -5,14 +5,17 @@ from a live measurement (2026-12-10, recorded in `directional.py`); a request ab
 gets a whole-request 400. The 207 of these routes reports each record alone, so a split is safe. No live API.
 """
 
+import pickle
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 import requests
 
-from combocurve_api_helper import ComboCurveAPI
-from tests.http_fakes import FakeResponse, install_recording_transport, make_offline_api
+from combocurve_api_helper import ComboCurveAPI, PartialWriteError
+from combocurve_api_helper._transport import _MAX_CONNECTION_RETRIES
+from combocurve_api_helper.auth import ComboCurveAuthError
+from tests.http_fakes import FakeResponse, StubAuth, install_fake_clock, install_recording_transport, make_offline_api
 
 ECON_MODEL_TYPE = 'Pricing'
 
@@ -74,19 +77,136 @@ def test_one_record_above_the_cap_goes_as_two_requests(
     assert result == [{'results': ['first']}, {'results': ['second']}]
 
 
-def test_a_failed_later_directional_request_raises_after_the_earlier_one_was_sent(
+def test_a_failed_later_directional_request_raises_with_the_earlier_envelope(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The first request's records stay applied and its envelope is lost with the error (`base.py`, and
-    # docs/todo/open/chunked-writes-lose-earlier-envelopes-when-a-later-request-fails.md).
+    # The first request's records stay applied; the error carries its envelope and the count, so a caller can
+    # resume at `data[records_applied:]` (docs/todo/closed/, chunked-writes-lose-earlier-envelopes-...).
     transport = install_recording_transport(
         monkeypatch, FakeResponse(207, [{'results': ['first']}]), FakeResponse(400, {'name': 'RecordCountError'})
     )
 
-    with pytest.raises(requests.HTTPError):
+    with pytest.raises(requests.HTTPError) as caught:
         make_offline_api().post_directional_surveys_batch(_records(251))
 
     assert [len(recorded.body) for recorded in transport.calls] == [250, 1]
+    error = caught.value
+    assert isinstance(error, PartialWriteError)
+    assert (error.records_applied, error.records_total) == (250, 251)
+    assert error.envelopes == [{'results': ['first']}]
+    assert [response.status_code for response in error.responses] == [207]
+    assert error.response is not None and error.response.status_code == 400
+    assert not error.failed_request_may_have_applied
+    assert isinstance(error.__cause__, requests.HTTPError) and not isinstance(error.__cause__, PartialWriteError)
+    assert '250 of 251 records' in str(error)
+
+
+def test_a_500_on_a_later_request_says_the_failed_request_may_have_applied(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_recording_transport(monkeypatch, FakeResponse(207, [{'results': ['first']}]), FakeResponse(500, {}))
+
+    with pytest.raises(PartialWriteError) as caught:
+        make_offline_api().post_scenarios('p1', _records(25))
+
+    assert caught.value.records_applied == 20
+    assert caught.value.failed_request_may_have_applied
+
+
+def test_a_connection_lost_after_a_later_send_keeps_its_requests_type(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_recording_transport(
+        monkeypatch, FakeResponse(207, [{'results': ['first']}]), requests.ReadTimeout('read timed out')
+    )
+
+    with pytest.raises(requests.ReadTimeout) as caught:
+        make_offline_api().post_scenarios('p1', _records(25))
+
+    error = caught.value
+    assert isinstance(error, PartialWriteError) and isinstance(error, requests.Timeout)
+    assert error.records_applied == 20
+    assert error.failed_request_may_have_applied
+    assert error.envelopes == [{'results': ['first']}]
+
+
+def test_a_later_request_that_was_never_sent_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_fake_clock(monkeypatch)
+    never_sent = [requests.ConnectTimeout('connect timed out') for _ in range(_MAX_CONNECTION_RETRIES + 1)]
+    install_recording_transport(monkeypatch, FakeResponse(207, [{'results': ['first']}]), *never_sent)
+
+    with pytest.raises(requests.ConnectTimeout) as caught:
+        make_offline_api().post_scenarios('p1', _records(25))
+
+    assert isinstance(caught.value, PartialWriteError)
+    assert not caught.value.failed_request_may_have_applied
+
+
+class _AuthFailingOnFetch(StubAuth):
+    """Gives headers for the first `good_fetches` fetches, then raises `error`, as a refused token would."""
+
+    def __init__(self, good_fetches: int, error: Exception) -> None:
+        super().__init__()
+        self.good_fetches = good_fetches
+        self.error = error
+
+    def get_auth_headers(self) -> dict[str, str]:
+        headers = super().get_auth_headers()
+        if self.fetches > self.good_fetches:
+            raise self.error
+        return headers
+
+
+@pytest.mark.parametrize(
+    'auth_error', [ComboCurveAuthError('token refused'), requests.ConnectionError('token endpoint unreachable')]
+)
+def test_an_auth_header_failure_on_a_later_request_says_the_failed_request_was_not_applied(
+    monkeypatch: pytest.MonkeyPatch, auth_error: Exception
+) -> None:
+    # The header fetch comes before the send, so the failed request never reached the server; the batched
+    # path (`_transport._chunk_failure_before_send`) reports the same. A connection error of the token
+    # endpoint is retried and raised like a lost connection, which must not read as "may have applied".
+    install_fake_clock(monkeypatch)
+    transport = install_recording_transport(monkeypatch, FakeResponse(207, [{'results': ['first']}]))
+
+    with pytest.raises(PartialWriteError) as caught:
+        make_offline_api(_AuthFailingOnFetch(1, auth_error)).post_scenarios('p1', _records(25))
+
+    assert len(transport.calls) == 1
+    assert isinstance(caught.value, type(auth_error))
+    assert caught.value.records_applied == 20
+    assert not caught.value.failed_request_may_have_applied
+
+
+def test_a_failed_first_request_raises_the_plain_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_recording_transport(monkeypatch, FakeResponse(400, {'name': 'RecordCountError'}))
+
+    with pytest.raises(requests.HTTPError) as caught:
+        make_offline_api().post_scenarios('p1', _records(25))
+
+    assert not isinstance(caught.value, PartialWriteError)
+
+
+def test_a_partial_write_error_survives_pickling(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_recording_transport(monkeypatch, FakeResponse(207, [{'results': ['first']}]), FakeResponse(500, {}))
+    with pytest.raises(PartialWriteError) as caught:
+        make_offline_api().post_scenarios('p1', _records(25))
+
+    # Unpickles only the bytes this test just pickled: no outside data.
+    copy = pickle.loads(pickle.dumps(caught.value))
+
+    assert type(copy) is type(caught.value)
+    assert isinstance(copy, requests.HTTPError)
+    assert (copy.records_applied, copy.records_total, copy.envelopes) == (20, 25, [{'results': ['first']}])
+    assert copy.failed_request_may_have_applied
+    assert str(copy) == str(caught.value)
+
+
+def test_the_partial_write_type_is_one_class_per_wrapped_type(monkeypatch: pytest.MonkeyPatch) -> None:
+    types_seen = []
+    for _ in range(2):
+        install_recording_transport(monkeypatch, FakeResponse(207, [{'results': []}]), FakeResponse(500, {}))
+        with pytest.raises(PartialWriteError) as caught:
+            make_offline_api().post_scenarios('p1', _records(25))
+        types_seen.append(type(caught.value))
+
+    assert types_seen[0] is types_seen[1]
 
 
 @pytest.mark.parametrize(('verb', 'cap', 'call'), [case[1:] for case in CASES], ids=[case[0] for case in CASES])

@@ -181,6 +181,7 @@ class Formations(APIBase):
             {
                 "id": "5e272d38b78910dd2a1bd691",
                 "name": "Example",
+                "basin": "string",
                 "color": "string",
                 "enabled": true,
                 "scope": "string",
@@ -228,6 +229,7 @@ class Formations(APIBase):
         {
             "id": "5e272d38b78910dd2a1bd691",
             "name": "Example",
+            "basin": "string",
             "color": "string",
             "enabled": true,
             "scope": "string",
@@ -290,6 +292,7 @@ class Formations(APIBase):
                 "formations": [
                     {
                         "name": "Example",
+                        "basin": "string",
                         "points": 123,
                         "hasBase": true
                     }
@@ -302,7 +305,9 @@ class Formations(APIBase):
                 "overlaps": [
                     {
                         "above": "string",
+                        "aboveBasin": "string",
                         "below": "string",
+                        "belowBasin": "string",
                         "conflictingPoints": 123,
                         "comparedPoints": 123,
                         "maxOverlapFt": 123.45
@@ -327,10 +332,12 @@ class Formations(APIBase):
         self, job_id: str, timeout_seconds: float = JOB_WAIT_TIMEOUT_SECONDS, poll_seconds: float = JOB_POLL_SECONDS
     ) -> Item:
         """
-        Polls `get_company_formations_job` every `poll_seconds` until the job is no longer `pending` or
-        `running`, and returns it; check its `status` (`successful` for a good import) and its `result`.
+        Polls `get_company_formations_job` at growing intervals from `poll_seconds` until the job is no longer `pending`
+        or `running`, and returns it; check its `status` (`successful` for a good import) and its `result`.
         Raises `TimeoutError` when it has not finished within `timeout_seconds`. Not an API route: it calls
         the job route repeatedly. The company job route also reads a project import job.
+
+        As a guide for `timeout_seconds`: a small import has finished a few seconds after the PUT.
         """
         return self._wait_for_job(
             lambda: self.get_company_formations_job(job_id), timeout_seconds, poll_seconds, f'formations job {job_id}'
@@ -371,7 +378,8 @@ class Formations(APIBase):
                         "baseTvd": 123.45
                     }
                 ],
-                "color": "#6B011a"
+                "basin": "string",
+                "color": "#b8ea7a"
             }
         ]
 
@@ -398,7 +406,8 @@ class Formations(APIBase):
             {
                 "id": "5e272d38b78910dd2a1bd691",
                 "name": "Example",
-                "color": "#fdcD67",
+                "basin": "string",
+                "color": "#10eabd",
                 "enabled": true,
                 "maxDepth": 123.45,
                 "maxThickness": 123.45
@@ -460,6 +469,7 @@ class Formations(APIBase):
             {
                 "id": "5e272d38b78910dd2a1bd691",
                 "name": "Example",
+                "basin": "string",
                 "color": "string",
                 "enabled": true,
                 "scope": "string",
@@ -506,6 +516,7 @@ class Formations(APIBase):
         {
             "id": "5e272d38b78910dd2a1bd691",
             "name": "Example",
+            "basin": "string",
             "color": "string",
             "enabled": true,
             "scope": "string",
@@ -563,6 +574,7 @@ class Formations(APIBase):
                 "formations": [
                     {
                         "name": "Example",
+                        "basin": "string",
                         "points": 123,
                         "hasBase": true
                     }
@@ -575,7 +587,9 @@ class Formations(APIBase):
                 "overlaps": [
                     {
                         "above": "string",
+                        "aboveBasin": "string",
                         "below": "string",
+                        "belowBasin": "string",
                         "conflictingPoints": 123,
                         "comparedPoints": 123,
                         "maxOverlapFt": 123.45
@@ -602,8 +616,8 @@ class Formations(APIBase):
         poll_seconds: float = JOB_POLL_SECONDS,
     ) -> Item:
         """
-        Polls `get_project_formations_job` every `poll_seconds` until the job is no longer `pending` or
-        `running`, and returns it; check its `status` and `result` (see `wait_for_company_formations_job`).
+        Polls `get_project_formations_job` at growing intervals from `poll_seconds` until the job is no longer `pending`
+        or `running`, and returns it; check its `status` and `result` (see `wait_for_company_formations_job`).
         Raises `TimeoutError` when it has not finished within `timeout_seconds`. Not an API route: it calls
         the job route repeatedly.
         """
@@ -638,7 +652,8 @@ class Formations(APIBase):
                         "baseTvd": 123.45
                     }
                 ],
-                "color": "#6B011a"
+                "basin": "string",
+                "color": "#b8ea7a"
             }
         ]
 
@@ -663,7 +678,8 @@ class Formations(APIBase):
             {
                 "id": "5e272d38b78910dd2a1bd691",
                 "name": "Example",
-                "color": "#fdcD67",
+                "basin": "string",
+                "color": "#10eabd",
                 "enabled": true,
                 "maxDepth": 123.45,
                 "maxThickness": 123.45

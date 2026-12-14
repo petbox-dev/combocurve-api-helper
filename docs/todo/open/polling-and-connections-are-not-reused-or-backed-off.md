@@ -2,28 +2,35 @@
 
 Severity: low
 Opened: 2026-11-22
+Updated: 2026-12-14 (three of the four parts fixed; only the read concurrency stays open)
 
-## What happens now
+## Still open
 
-Judgement calls skipped by the code-fix run on the missing-api-routes branch (2026-11-22), each a behavior
-change:
-
-- `APIBase._wait_for_job` polls every `poll_seconds` (2 s) for up to 600 s (900 s for exports): 30-40 GETs for
-  a forecast export that finishes in 60-80 s, up to 450 for a slow one. A growing pause capped near 10 s would
-  take about 12.
 - The per-forecast root volume read and the 100-value batches are read one after another; a small thread pool
   would cut wall time, but `_request_with_retry` has no shared 429 state, so concurrent reads would each back
-  off alone.
-- `_transport` calls `requests.request` with no `Session`, so every request opens a new connection.
-- `scripts/generate_route_coverage.py` imports `tests/route_manifest.py` and `tests/postman_collection.py`
-  (the latter imports `pytest`); `scripts/generate_docstrings.py` keeps its logic in the script instead.
+  off alone. Blocked on a read-route rate limit from ComboCurve. This is the only open part of this item.
 
-## What would unblock it
+## Fixed 2026-12-14
 
-A read-route rate limit from ComboCurve (for the concurrency), and a decision on the poll backoff. The
-`Session` change needs the test doubles (`tests/http_fakes.py`, `tests/route_manifest.py` `Recorder`) to patch
-the session.
+- Poll backoff: `APIBase._wait_for_job` pauses `poll_seconds` first, then 1.5 times longer each poll, up to
+  10 s (`JOB_POLL_GROWTH`, `JOB_POLL_MAX_SECONDS`; a `poll_seconds` above 10 s is kept). The last pause is cut so
+  that the final poll lands on the timeout. A 70 s forecast export now takes 11 polls instead of about 36
+  (`tests/test_shared_request_helpers.py`).
+- Connection reuse: `_transport._http_request` sends every request on a `requests.Session` kept per thread
+  (thread-safe without a lock for the batched-write workers; the client holds no session, so pickling is
+  unaffected; a forked process makes its own; cookies refused, as before). The test doubles
+  (`tests/http_fakes.py`, the `tests/route_manifest.py` `Recorder`) replace `_http_request`
+  (`tests/test_transport_session.py`).
+- `scripts/generate_route_coverage.py` no longer imports pytest: `tests/postman_collection.py` imports it inside
+  `collection_requests`, and `tests/http_fakes.py` quotes `MonkeyPatch`
+  (`tests/test_route_coverage_script_imports.py` runs the script with pytest blocked). The modules stay in
+  `tests/`; `scripts/generate_docstrings.py` still keeps its logic in the script.
+
+## What would unblock the open part
+
+A read-route rate limit from ComboCurve, and a 429 state shared across the read threads (like
+`_batch._RateLimitState` for the batched writes).
 
 ## Files
 
-`src/combocurve_api_helper/base.py`, `_transport.py`, `root.py`, `scripts/generate_route_coverage.py`
+`src/combocurve_api_helper/base.py` (`_get_items_in_value_batches`), `root.py` (per-forecast volume read)

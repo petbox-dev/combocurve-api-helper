@@ -45,7 +45,7 @@ def _fixture_model(api: ComboCurveAPI) -> Iterator[str]:
     body['name'] = f'{FIXTURE_PREFIX} GO {uuid.uuid4().hex[:8]}'
     body['unique'] = False
     discounts: list[Any] = body['discountTable']['discounts']
-    if len(discounts) == 15:  # the read returns 15 rows and the write demands 16
+    if len(discounts) == 15:  # the 15-read, 16-write discount-row quirk: see `post_general_options_models`
         discounts.insert(0, {'discountTable': 0})
     created: Any = api.post_general_options_models(PROJECT_ID, [body])
     assert created[0]['successCount'] == 1, created

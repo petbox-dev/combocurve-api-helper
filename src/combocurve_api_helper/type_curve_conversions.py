@@ -96,8 +96,9 @@ def fits_for_put(fits: Item) -> Item:
 def normalization_for_put(normalization: Item) -> Item:
     """A v2 `GET /normalization` body made acceptable to `PUT /normalization`.
 
-    Drops `aValue`/`bValue` on `1_to_1` segments (PUT refuses them; GET returned them as
-    `aValue 1, bValue 0` on curves migrated from v1) and drops `xAxis` when `customBasisKey` is
+    Drops `aValue`/`bValue` on `1_to_1` segments (PUT refused them; GET returned them as
+    `aValue 1, bValue 0` on curves migrated from v1). The drop is defensive: a later read of 1,065 `1_to_1`
+    segments found none carrying them. Also drops `xAxis` when `customBasisKey` is
     set (documented: GET returns a composite ratio there that PUT refuses).
     """
     writable = copy.deepcopy(normalization)

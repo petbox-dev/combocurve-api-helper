@@ -56,6 +56,6 @@ def test_bulk_delete_splits_more_than_100_ids_into_requests_of_100(monkeypatch: 
 
 def test_project_company_wells_patch_refuses_empty_data(monkeypatch: pytest.MonkeyPatch) -> None:
     transport = install_recording_transport(monkeypatch)
-    with pytest.raises(ValueError, match='at least one well record'):
+    with pytest.raises(ValueError, match='at least one record'):
         make_offline_api().patch_project_company_wells('p1', [])
     assert transport.calls == []

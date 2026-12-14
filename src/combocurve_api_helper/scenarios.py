@@ -1,5 +1,4 @@
-import warnings
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Optional, Union, cast
 
 from requests.structures import CaseInsensitiveDict
@@ -35,6 +34,17 @@ MAX_SCENARIO_WELL_IDS = 25_000  # well ids per scenario-wells POST / PUT
 MAX_COMBO_DELETE_IDS = 100  # `comboIds` per saved-combo DELETE (refused above, not split)
 
 
+def _is_value_list(value: object) -> bool:
+    """True for a sequence of values other than a `str` (which is one value)."""
+    return isinstance(value, Sequence) and not isinstance(value, str)
+
+
+def _is_unordered_or_one_shot(value: object) -> bool:
+    """True for an iterable that is neither a `str` nor a `Sequence`: a set, a generator, a dict view, a numpy
+    array. `delete_scenarios` refuses it rather than reading it with `list()`."""
+    return isinstance(value, Iterable) and not isinstance(value, (str, bytes, Sequence))
+
+
 def _well_ids_for_scenario_wells_body(data: Union[Sequence[str], ItemList]) -> ItemList:
     """
     The scenario-wells write body as a list. The route takes id strings; the cast to `ItemList` only satisfies
@@ -50,7 +60,7 @@ class Scenarios(APIBase):
     # URLs
     ######
 
-    def get_scenarios_url(self, project_id: str, filters: Optional[dict[str, str]] = None) -> str:
+    def get_scenarios_url(self, project_id: str, filters: Optional[QueryFilters] = None) -> str:
         """
         Returns the API url for project scenarios scoped from the project's id.
         """
@@ -87,6 +97,12 @@ class Scenarios(APIBase):
         url += self._build_params_string(filters)
         return url
 
+    # Provenance: dev tenant 2026-12-14, read-only GETs of one scenario's `/qualifiers?econName=<camelCase>`:
+    # `capex` (the control), `escalation` and `depreciation` each answered 200 with a list of one qualifier;
+    # `fluidModel` and `generalOptions` answered 200 with `{}`; an unknown name answered 400 `InvalidEconName`.
+    # The same read with no `econName` held a key for every type of `econModels.json` but fluidModel and
+    # generalOptions, unused types included. So `hasQualifiers` is false for FluidModel and GeneralOptions only.
+    # DD&A has no entry in `econModels.json` and was not probed.
     def get_scenario_qualifiers_url(
         self,
         project_id: str,
@@ -97,6 +113,13 @@ class Scenarios(APIBase):
         """
         Returns the API url for qualifiers for a specific project id,
         scenario id, and optionally, econ name. A sequence value in `filters` repeats its key.
+
+        `econ_name` is matched, without case, against every form of `econModels.json` (PascalCase, camelCase or
+        kebab: `OwnershipReversion`, `ownershipReversion` and `ownership-reversions`) and sent in its camelCase
+        form (`ownershipReversion`). A type without qualifiers (`hasQualifiers` false: GeneralOptions and
+        FluidModel, for which the route answered `{}` on the scenario probed) or an unknown name raises
+        `ValueError`: left out, the read would return every qualifier. `get_scenario_qualifiers` answers a type
+        without qualifiers with `{}` itself.
         """
         base_url = self.get_scenario_by_id_url(project_id, scenario_id)
         url = f'{base_url}/qualifiers'
@@ -104,17 +127,7 @@ class Scenarios(APIBase):
         filters = dict(filters or {})
 
         if econ_name is not None:
-            for model in self.ECON_MODELS:
-                if econ_name.casefold() == model['econModelType'].casefold():
-                    filters['econName'] = econ_name
-                    break
-
-            else:
-                model_names = [m['econModelType'] for m in self.ECON_MODELS]
-                warnings.warn(
-                    f'`econ_name` is not in list of valid names:\n{model_names}. All qualifiers will be returned.',
-                    stacklevel=2,
-                )
+            filters['econName'] = self._qualifier_econ_name(econ_name)
 
         url += self._build_params_string(filters)
         return url
@@ -253,24 +266,61 @@ class Scenarios(APIBase):
     def delete_scenarios(
         self,
         project_id: str,
-        scenario_name: Optional[str] = None,
-        scenario_id: Optional[str] = None,
+        scenario_name: Union[str, Sequence[str], None] = None,
+        scenario_id: Union[str, Sequence[str], None] = None,
     ) -> CaseInsensitiveDict[str]:
         """
         Deletes scenarios for a specific project id.
+
+        `scenario_name` and `scenario_id` each take one value (a `str`) or a sequence of at most 100; at least one
+        of the two is required. A sequence is sent as one repeated `name` or `id` key per value, as ComboCurve's C#
+        SDK documents the lists (at most 100 each); documented by ComboCurve's C# SDK; not verified live (this
+        method deletes, so it was not run). More than 100 values, an empty sequence, a blank value, or an iterable
+        that is neither a `str` nor a `Sequence` (a set, a generator, a numpy array) is refused with `ValueError`
+        before any request. A `str` is one value, never split on commas: a scenario name may hold one.
+        Names are sent as given; ids are stripped.
 
         https://docs.api.combocurve.com/api/delete-project-scenarios
 
         Returns the headers from the delete response where 'X-Delete-Count' is
         the number of wells deleted.
         """
-        filters = self._require_any_filter(
-            {'name': scenario_name, 'id': scenario_id},
-            'scenario_name or scenario_id',
-        )
+        for argument, value in (('scenario_name', scenario_name), ('scenario_id', scenario_id)):
+            if _is_unordered_or_one_shot(value):
+                # A set has no order and a generator is read once; `list()` of either is not the caller's list.
+                raise ValueError(
+                    f'{argument} must be a str or a sequence (a list or tuple), not {type(value).__name__}'
+                )
+        filters: dict[str, Union[str, Sequence[str]]] = {}
+        if _is_value_list(scenario_name) or _is_value_list(scenario_id):
+            if scenario_name is not None:
+                filters['name'] = self._scenario_delete_values(scenario_name, 'scenario_name', is_name=True)
+            if scenario_id is not None:
+                filters['id'] = self._scenario_delete_values(scenario_id, 'scenario_id', is_name=False)
+        else:
+            # One value each (a `str`, or an untyped caller's `int` id): the shared single-value check.
+            filters.update(
+                self._require_any_filter(
+                    {'name': ('scenario_name', scenario_name), 'id': ('scenario_id', scenario_id)},
+                    'scenario_name or scenario_id',
+                    names={'name'},
+                )
+            )
 
         url = self.get_scenarios_url(project_id, filters)
         return self._delete_headers(url)
+
+    @staticmethod
+    def _scenario_delete_values(values: Union[str, Sequence[str]], argument: str, *, is_name: bool) -> list[str]:
+        """The values of one `delete_scenarios` filter as a list: a `str` is one value; a sequence holds at most
+        `WELL_FILTER_LIMIT` (100) values, none blank. Names are kept as given, ids stripped."""
+        listed = [values] if isinstance(values, str) else list(values)
+        if not listed:
+            raise ValueError(f'{argument} must name at least one scenario; it is an empty sequence')
+        APIBase._require_at_most(len(listed), WELL_FILTER_LIMIT, argument, 'values')
+        if is_name:
+            return [APIBase._require_nonblank_name(value, argument) for value in listed]
+        return [APIBase._require_nonblank_id(value, argument) for value in listed]
 
     def get_scenario_by_id(self, project_id: str, scenario_id: str) -> Item:
         """
@@ -459,9 +509,9 @@ class Scenarios(APIBase):
         Returns the headers from the delete response, where 'X-Delete-Count' is the number of
         saved combos deleted (or, with `combo_ids`, the number of combos deleted).
         """
-        filters: dict[str, Union[str, Sequence[str]]] = dict(
-            self._require_any_filter({'savedName': saved_name}, 'saved_name')
-        )
+        filters: dict[str, Union[str, Sequence[str]]] = {
+            'savedName': self._require_nonblank_name(saved_name, 'saved_name')
+        }
         if combo_ids is not None:
             # An empty `comboIds` is dropped from the query, and the call would then delete the
             # whole saved combo. `combo_ids=None` is the way to ask for that.
@@ -479,8 +529,17 @@ class Scenarios(APIBase):
         Returns a list of qualifiers for a specific project id, scenario id and
         econ name.
 
+        `econ_name` may be in any form (`get_scenario_qualifiers_url`). A known type without qualifiers
+        (`hasQualifiers` false: GeneralOptions, FluidModel) returns `{}` without a request: the route answered
+        `{}` for both on the scenario probed (Provenance on `get_scenario_qualifiers_url`). An unknown name
+        raises `ValueError`.
+
         https://docs.api.combocurve.com/api/get-qualifiers-read
         """
+        if econ_name is not None:
+            model = self._econ_model_entry_in_any_form(econ_name)
+            if model is not None and not model['hasQualifiers']:
+                return {}
         url = self.get_scenario_qualifiers_url(project_id, scenario_id, econ_name)
         qualifiers = self._get_items(url)
 
@@ -637,8 +696,9 @@ class Scenarios(APIBase):
         The route takes at most 500 records and 25,000 `wellIds` (summed across the records) per
         request, and 325,000 scenario-well-assignments in total. This method sends one request and
         raises `ValueError` before sending for an empty `data`, more than 500 records, or more than
-        25,000 `wellIds`. It does not split the request: a failed later request would leave the
-        earlier ones applied, and the helper returns nothing that tells the caller which were sent.
+        25,000 `wellIds`. It does not split the request (a split write can leave its earlier requests
+        applied when a later one fails): split `data` yourself to send more. The one request is not all or
+        nothing: its 207 answers each record on its own.
         The 325,000 total is not checked here (an `allWells` record counts every row it resolves to).
 
         https://docs.api.combocurve.com/api/put-scenario-econ-model-assignments
@@ -710,7 +770,10 @@ class Scenarios(APIBase):
         - a record without `allWells: true` whose `wellIds` is absent, empty, a bare `str`, or holds an
           empty id (an unresolved lookup), as `delete_scenario_model_assignments` refuses. The server answers
           400 and removes nothing for a single record with no wells (absent or empty `wellIds`); the bare
-          `str`, the empty id and a mixed batch were not sent to it.
+          `str`, the empty id and a mixed batch were not sent to it;
+        - a record without a `model` that is a non-blank string, and a record whose `qualifierName` key
+          is blank or null (leave the key out to name no qualifier): a blank selector the route may read
+          as no selector would widen the delete.
 
         https://docs.api.combocurve.com/api/delete-scenario-econ-model-assignments
 
@@ -800,8 +863,6 @@ class Scenarios(APIBase):
         Returns the headers from the delete response where 'X-Delete-Count' is
         the number of wells deleted.
         """
-        if isinstance(wells, str):
-            self._require_any_filter({'wells': wells}, 'wells')
         well_ids = self._split_ids(wells, 'wells')
         self._require_at_most(len(well_ids), WELL_FILTER_LIMIT, 'wells', 'well ids')
 
@@ -819,6 +880,13 @@ class Scenarios(APIBase):
 
         ComboCurve answers 202 with the job id. Poll `get_scenario_run_by_job_id` for the status.
 
+        ComboCurve's C# SDK documents two refusals; not verified live (verifying needs a run). 409: the scenario
+        already has an economics run in progress; it is raised as `requests.HTTPError`, and the run is not
+        queued. 429: the tenant has too many economics runs in progress through the external API; the
+        transport retries a 429 for every method, a POST included (up to 5 retries, each after `Retry-After`
+        capped at 120 seconds, within the 600-second budget of one call), and raises `requests.HTTPError`
+        when the 429 persists.
+
         https://docs.api.combocurve.com/api/post-scenario-run
 
         Example data:
@@ -833,8 +901,10 @@ class Scenarios(APIBase):
             "runModels": "economics_only",
             "runMode": "fast",
             "suggestedHeaders": true,
-            "prodAnalyticsType": "daysOn",
-            "timeZone": "string"
+            "prodAnalyticsType": "calendar",
+            "timeZone": "string",
+            "calculationDurationYears": 123,
+            "dailyDurationYears": 123
         }
 
         Example response:
@@ -931,8 +1001,9 @@ class Scenarios(APIBase):
         The route takes at most 500 records and 25,000 `wellIds` (summed across the records) per
         request, and 325,000 scenario-well-assignments in total. This method sends one request and
         raises `ValueError` before sending for an empty `data`, more than 500 records, or more than
-        25,000 `wellIds`. It does not split the request: a failed later request would leave the
-        earlier ones applied, and the helper returns nothing that tells the caller which were sent.
+        25,000 `wellIds`. It does not split the request (a split write can leave its earlier requests
+        applied when a later one fails): split `data` yourself to send more. The one request is not all or
+        nothing: its 207 answers each record on its own.
         The 325,000 total is not checked here (an `allWells` record counts every row it resolves to).
 
         **With `add_wells_to_forecast=True` this also changes the forecast: ComboCurve adds the
@@ -1011,7 +1082,10 @@ class Scenarios(APIBase):
         - a record without `allWells: true` whose `wellIds` is absent, empty, a bare `str`, or holds
           an empty id (an unresolved lookup). The server answers 400 and clears nothing for a single
           record with no wells (absent or empty `wellIds`); the bare `str`, the empty id and a mixed
-          batch were not sent to it.
+          batch were not sent to it;
+        - a record without a `model` that is a non-blank string, and a record whose `qualifierName` key
+          is blank or null (leave the key out to name no qualifier): a blank selector the route may read
+          as no selector would widen the delete.
 
         https://docs.api.combocurve.com/api/delete-scenario-model-assignments
 
@@ -1175,7 +1249,8 @@ class Scenarios(APIBase):
         return self._get_items(url, params)
 
     # Provenance: the type-curve lookup table in the forecast column was verified live 2026-11-12. The replaced forecast
-    # model assignment was observed live 2026-11-12.
+    # model assignment was observed live 2026-11-12. The `ForecastNotFound` refusal of a lookup-table id by
+    # `put_scenario_model_assignments` was recorded in the same change (3.1.0) with no date of its own.
     def put_scenario_lookup_table_assignments(
         self, project_id: str, scenario_id: str, data: ItemList
     ) -> list[WriteResponse]:
@@ -1183,9 +1258,9 @@ class Scenarios(APIBase):
         Creates or updates lookup-table assignments for a specific scenario. Each entry of `data`
         has `column`, `lookUpTableId`, `wellIds`, `qualifierName` and optionally
         `incrementalIndex`. The route documents at most 500 entries per request, and this method sends
-        one request: a longer or an empty `data` raises `ValueError` before anything is sent. It is
-        not split into batches, because a failed later batch would leave the earlier ones applied
-        with no sign of it in the result.
+        one request: a longer or an empty `data` raises `ValueError` before anything is sent. It does not
+        split `data` (a failed later batch would leave the earlier ones applied): split it yourself. The 207
+        answers each record on its own.
 
         **Type curves in the forecast column use this route**: `column: 'forecast'` with the id
         of a Type Curve V2 lookup table (`get_type_curve_lookup_tables`).
@@ -1237,7 +1312,6 @@ class Scenarios(APIBase):
             "successCount": 123
         }
         """
-        self._require_records(data, 'assignment record')
         self._require_at_most(len(data), MAX_LOOKUP_TABLE_ASSIGNMENT_RECORDS, 'data', 'records')
         url = self.get_scenario_lookup_table_assignments_url(project_id, scenario_id)
         return cast('list[WriteResponse]', self._put_items(url, data))

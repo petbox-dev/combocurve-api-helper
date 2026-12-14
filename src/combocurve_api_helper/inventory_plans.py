@@ -9,6 +9,9 @@ WRITE_CHUNKSIZE = 500  # records per POST/PUT/PATCH request on the plans routes 
 PROMOTE_WELL_LIMIT = 1000  # wellIds per promote-wells request (route description in the Postman collection)
 
 
+# Provenance: 2026-12-08. The dev tenant answered every inventory route with 404; the production tenant answered
+# the plan list and count with 200 and held no inventory plans, so nothing else of this class was read live. The
+# shapes and limits below come from the Postman collection and the ComboCurve 48.1 release note.
 class InventoryPlans(APIBase):
     """
     Inventory plans of a project (ComboCurve release 48.1). A plan is a named, colored group of proposed
@@ -20,6 +23,9 @@ class InventoryPlans(APIBase):
     reference the plan; this module creates, renames, recolors, enables, deletes and promotes plans.
     Plan names are unique in the project. The create, replace and bulk update routes take up to 500
     records per request and report a failed record in its own result while the other records are written.
+
+    Only the list and count calls have answered live, and they found no inventory plans, so the behavior
+    below is the Postman collection's and the release note's, not verified live.
     """
 
     ######
@@ -138,9 +144,11 @@ class InventoryPlans(APIBase):
         https://docs.api.combocurve.com/api/patch-project-inventory-plans
         """
         records = self._records_from(data, 'inventory plan')
-        for record in records:
-            if not record.get('id'):
+        for index, record in enumerate(records):
+            if self._is_blank(record.get('id')):
                 raise ValueError(f'every inventory plan record needs an id; this one has none: {sorted(record)}')
+            # Checked, then sent as given: the caller's record is not modified.
+            self._require_id_type(record.get('id'), f'data[{index}].id')
         url = self.get_project_inventory_plans_url(project_id)
         return cast('list[WriteResponse]', self._patch_items(url, records, chunksize=WRITE_CHUNKSIZE))
 
@@ -215,8 +223,8 @@ class InventoryPlans(APIBase):
         poll_seconds: float = JOB_POLL_SECONDS,
     ) -> Item:
         """
-        Polls `get_project_inventory_plan_promote_wells_job` every `poll_seconds` until the job is no longer
-        `pending` or `running`, and returns it; check its `status` (`successful` or `failed`) and counts.
+        Polls `get_project_inventory_plan_promote_wells_job` at growing intervals from `poll_seconds` until the job is
+        no longer `pending` or `running`, and returns it; check its `status` (`successful` or `failed`) and counts.
         Raises `TimeoutError` when it has not finished within `timeout_seconds`. Not an API route: it calls
         the job route repeatedly.
         """

@@ -2,7 +2,7 @@
   "collection": "https://docs.api.combocurve.com/downloads/combocurve-api.postman_collection.json",
   "counts": {
     "wrapped": 528,
-    "gap": 0,
+    "gap": 25,
     "retired": 17,
     "not-via-method": 1
   },
@@ -2472,6 +2472,62 @@
       "method": "get_embedded_lookup_table_by_id"
     },
     {
+      "verb": "DELETE",
+      "path": "/v1/projects/:p/facilities",
+      "name": "delete-project-facilities",
+      "area": "facilities",
+      "status": "gap"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/facilities",
+      "name": "get-project-facilities",
+      "area": "facilities",
+      "status": "gap"
+    },
+    {
+      "verb": "HEAD",
+      "path": "/v1/projects/:p/facilities",
+      "name": "head-project-facilities",
+      "area": "facilities",
+      "status": "gap"
+    },
+    {
+      "verb": "PATCH",
+      "path": "/v1/projects/:p/facilities",
+      "name": "patch-project-facilities",
+      "area": "facilities",
+      "status": "gap"
+    },
+    {
+      "verb": "POST",
+      "path": "/v1/projects/:p/facilities",
+      "name": "post-project-facilities",
+      "area": "facilities",
+      "status": "gap"
+    },
+    {
+      "verb": "PUT",
+      "path": "/v1/projects/:p/facilities",
+      "name": "put-project-facilities",
+      "area": "facilities",
+      "status": "gap"
+    },
+    {
+      "verb": "DELETE",
+      "path": "/v1/projects/:p/facilities/:p",
+      "name": "delete-project-facility-by-id",
+      "area": "facilities",
+      "status": "gap"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/facilities/:p",
+      "name": "get-project-facility-by-id",
+      "area": "facilities",
+      "status": "gap"
+    },
+    {
       "verb": "GET",
       "path": "/v1/projects/:p/forecasts",
       "name": "get-forecasts",
@@ -3441,6 +3497,111 @@
     },
     {
       "verb": "DELETE",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks",
+      "name": "delete-project-scenario-facility-networks",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks",
+      "name": "get-project-scenario-facility-networks",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "HEAD",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks",
+      "name": "head-project-scenario-facility-networks",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "PATCH",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks",
+      "name": "patch-project-scenario-facility-networks",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "POST",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks",
+      "name": "post-project-scenario-facility-networks",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "PUT",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks",
+      "name": "put-project-scenario-facility-networks",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks/:p/effective-allocations",
+      "name": "get-project-scenario-facility-network-effective-allocations",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks/:p/well-groups",
+      "name": "get-project-scenario-facility-network-well-groups",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "HEAD",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks/:p/well-groups",
+      "name": "head-project-scenario-facility-network-well-groups",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "DELETE",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks/:p/well-groups/:p",
+      "name": "delete-project-scenario-facility-network-well-group-by-id",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "PATCH",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks/:p/well-groups/:p",
+      "name": "patch-project-scenario-facility-network-well-group-by-id",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "DELETE",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks/:p/well-groups/:p/wells",
+      "name": "delete-project-scenario-facility-network-well-group-wells",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "GET",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks/:p/well-groups/:p/wells",
+      "name": "get-project-scenario-facility-network-well-group-wells",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "HEAD",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks/:p/well-groups/:p/wells",
+      "name": "head-project-scenario-facility-network-well-group-wells",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "PUT",
+      "path": "/v1/projects/:p/scenarios/:p/facility-networks/:p/well-groups/:p/wells",
+      "name": "put-project-scenario-facility-network-well-group-wells",
+      "area": "scenarios",
+      "status": "gap"
+    },
+    {
+      "verb": "DELETE",
       "path": "/v1/projects/:p/scenarios/:p/qualifiers",
       "name": "delete-qualifiers-delete",
       "area": "scenarios",
@@ -4374,6 +4535,20 @@
       "area": "v2",
       "status": "wrapped",
       "method": "put_type_curve_lookup_tables"
+    },
+    {
+      "verb": "GET",
+      "path": "/v2/type-curve-normalization-presets",
+      "name": "get-v2-type-curve-normalization-presets",
+      "area": "v2",
+      "status": "gap"
+    },
+    {
+      "verb": "HEAD",
+      "path": "/v2/type-curve-normalization-presets",
+      "name": "head-v2-type-curve-normalization-presets",
+      "area": "v2",
+      "status": "gap"
     }
   ]
 }

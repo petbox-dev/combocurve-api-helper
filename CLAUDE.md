@@ -43,7 +43,8 @@ specific surface — never assume one form works everywhere.
 normalization, but REJECTS it for `FluidModel` (`InvalidEconName: fluidmodel`) —
 only the kebab `route` resolves, for all 16 assignable types (verified live; the
 data dictionary's "Econ Model Assignment" example also uses the kebab form).
-`_get_route_for_assignment` therefore returns `route`, like the CRUD builder.
+`APIBase._econ_model_route` (the one econModelType -> path-segment lookup, used by the project CRUD, company
+CRUD and assignment url builders alike) therefore returns `route`.
 
 Single-word models (`capex`, `pricing`) collapse all three forms to one lowercase
 string and HIDE the distinction — that is the trap that hides bugs. **`FluidModel`
@@ -223,7 +224,9 @@ held no inventory objects, so beyond those calls the three inventory mixins are 
 subclasses `APIBase`. Users only ever instantiate `ComboCurveAPI`. `GeneralOptionsAssignments` (listed before
 `Models`, which it subclasses) is the one scenario-level assignment: a scenario holds one general-options model,
 with no wells and no qualifier, so it is outside the per-well assignment methods and the econ-model grid
-(`econModels.json` keeps `assignable: false` for it on purpose; the flag only gates per-well methods).
+(`econModels.json` keeps `assignable: false` for it on purpose; the flag only gates per-well methods). It also
+overrides the generated `post_general_options_models` to document a server quirk: a model read back has 15
+discount rows and the write demands 16 (dev 2026-12-09).
 
 **`base.py` is the HTTP engine.** `APIBase` holds the auth object and all request plumbing. For each verb
 there are four parallel methods following one naming scheme:
@@ -235,7 +238,22 @@ there are four parallel methods following one naming scheme:
 
 GET goes through `_request_items_pages` (a wrapper over `_request_pages_with_next_url`, which `iter_pages` also
 calls); POST/PATCH/PUT/DELETE go through `_request_items_pages_chunks`,
-which splits `data` into `chunksize` batches (via `more_itertools.chunked`). Pagination is automatic:
+which splits `data` into `chunksize` batches (via `more_itertools.chunked`) sent in order. When a later request
+fails after earlier ones were answered, the error raised is a `PartialWriteError` (`_partial_write.py`, exported)
+made as a subclass of the exception actually raised (an `HTTPError` stays an `HTTPError`, a `ReadTimeout` a
+`ReadTimeout`; one cached class per wrapped type, picklable through `__reduce__`), carrying `responses`,
+`envelopes`, `records_applied` (resume at `data[records_applied:]`) and `failed_request_may_have_applied`. A
+failed first request raises the plain error. A request's records count in `records_applied` once its first page
+answered. An error of the auth-header fetch on a later request reads `failed_request_may_have_applied=False`, as
+in the batched path. The v1 type-curve writes (`type_curves_v1_compatibility._write_v1_stage`) send each stage
+through `_request_items_pages_chunks` and read the responses themselves: `records_applied` counts within the
+stage's own records, the records after the failed request get `mayHaveApplied: False` ("not sent"), and from the
+first unreadable envelope on every record reads `mayHaveApplied: True`. A readable envelope whose `results` length
+differs from its request's records marks every record of that request `mayHaveApplied: True` (`code` 0, no
+positional pairing; `_batch`'s length rule). `_write_v1_stage` catches every `Exception`, so a failed stage keeps
+the earlier stages' results; it passes its own `_HeaderFetch` (`header_fetch=`) so an auth-header failure on the
+stage's first request reads `mayHaveApplied: False`. The assignment writes still refuse above their cap rather than
+split. Pagination is automatic:
 both loops follow `_next_page_url_on_request_origin` over `get_next_page_url(response.headers)` (`_transport.py`,
 re-exported by `base.py`; it accepts `; rel="next"` with a space,
 which the replaced `combocurve-api-v1` parser did not) until exhausted. Auth headers are re-fetched through `self._auth_headers()` (which serialises the token refresh
@@ -285,6 +303,14 @@ that calls the builder, sets `params = {'take': GET_LIMIT}`, and dispatches thro
 Methods that return a single object index `[0]` off the `ItemList`. Each public method's docstring carries
 the matching `https://docs.api.combocurve.com/#<anchor>` link — keep this when adding methods.
 
+**Docstrings state behavior and the scope of its evidence; `# Provenance:` comments hold the date.** A docstring
+says what the route does, and keeps how far the evidence reaches, without a date: "seen on one well", "on every
+project read", "at project scope only", "in the 3,695 outputs read". Never state a single observation as the
+route's contract. The date, the tenant and the probe details go in a `# Provenance:` comment directly above the
+`def` or class. No environment names (dev or production tenant) appear in a docstring. A docstring claims no
+more than the Provenance comment above it records; when you narrow the comment, narrow the docstring. A wait
+method's docstring keeps the typical job duration as a guide for `timeout_seconds`, also without a date.
+
 **Those are TWO query-parameter channels, and `requests` appends rather than merges them.** The `filters`
 handed to the url builder are baked into the url string by `_build_params_string`; `params` is passed
 separately to `requests` (`take`, plus `concurrency` on the econ-run monthly-export routes). A key present
@@ -293,8 +319,7 @@ in both — in practice `take`, which callers legitimately pass as a filter — 
 reconciles them once, in `_request_with_retry`: **the url wins**, so an explicit filter overrides the
 method's default page size. Do not re-introduce a second reconciliation point, and do not assume a value
 passed in `params` survives — if the url already carries that key, it is dropped. Note the batched-write
-path does NOT funnel through `_request_with_retry` (nor do the direct `requests.*` calls described in the
-next paragraph): `_send_one_chunk` -> `_transport._send_batch_chunk` calls
+path does NOT funnel through `_request_with_retry`: `_send_one_chunk` -> `_transport._send_batch_chunk` calls
 `_send_request` directly and has its own status retry loop. It passes no `params` today, so nothing is wrong —
 but a query parameter added there would not be reconciled.
 
@@ -302,11 +327,21 @@ but a query parameter added there would not be reconciled.
 (`base.py` re-exports the moved constants and functions, so `from combocurve_api_helper.base import
 _send_request` still works; not `_whole_chunk_failure`, now in `_batch.py` with a new signature, nor
 `_LINK_HEADER_ENTRY`. A re-export is an import only: patching `base._send_request` does not intercept the
-transport, which looks names up in `_transport`; patch `requests.request` or the `_transport` name): the timeout, retry and deadline constants, the connection policy, `_send_with_status_retries` (what
+transport, which looks names up in `_transport`; patch `_transport._http_request` or the `_transport` name): the timeout, retry and deadline constants, the connection policy, `_send_with_status_retries` (what
 `APIBase._request_with_retry` calls) and `_send_batch_chunk` (what `APIBase._send_one_chunk` calls; the 207
 body is parsed by the pure `_batch.chunk_from_207_body`). `base.py` keeps `APIBase`, the types and the sort
-orders. `_send_request` is where both ComboCurve paths call `requests.request`; `_send_to_external_url`
-(a non-ComboCurve host) calls `requests.request` itself, sharing `_retry_connection_failures` with it. It sets
+orders. **Every API request goes to `requests` through one function, `_transport._http_request`** (the OAuth
+token POST in `auth.py` calls `requests.post` itself), on a
+`requests.Session` kept per thread (`_thread_session`, since 2026-12-14), so a run reuses its connections. Per
+thread, not per client: `requests` does not document `Session` as thread-safe and the batched-write workers send
+from several threads; the client holds no session, so a pickled client is unaffected. A session is used only in the
+process that made it (a forked child gets a new one) and refuses every cookie, as the per-call sessions of
+`requests.request` did. A write (POST, PUT, PATCH, DELETE) after more than 30 s with no request on its thread
+(`_WRITE_IDLE_SECONDS`) goes on a new session: a pooled connection dropped while idle would fail the write in a way
+that cannot be sent again safely. The thread keeps the `weakref.finalize` that closes its session with the thread
+(`_thread_sessions.finalizer`); a replacement detaches the old one, so closed sessions do not pile up. Reads keep the pool (a GET is retried). **Patching `requests.request` intercepts nothing**; the test doubles replace
+`_transport._http_request`. `_send_request` sends both ComboCurve paths through it; `_send_to_external_url`
+(a non-ComboCurve host) sends through it too, sharing `_retry_connection_failures` with `_send_request`. It sets
 `_REQUEST_TIMEOUT_SECONDS` (without a timeout, a stalled connection blocks forever) and sends a request again after a connection failure only when the request never reached
 the server (connect timeout, refused connection, DNS failure) or is a GET/HEAD. A POST/PUT/PATCH/DELETE
 that failed after it was sent raises: the server may have applied it, and a second send could create the
@@ -321,6 +356,24 @@ todo item closed: `docs/todo/closed/direct-requests-calls-bypass-timeout-and-ret
 non-ComboCurve host (the signed shapefile upload URL) goes through `_transport._send_to_external_url`, which
 sends only the caller's headers (never the API key or the bearer token) with the same timeout and
 connection-failure policy.
+
+**Batched writes (`_request_batched`) never lose a chunk's result.** `_transport._send_batch_chunk` turns every
+`Exception` of a chunk into a whole-chunk failure (placeholders built fresh per record, so none share a nested
+list); `KeyboardInterrupt` and `SystemExit` propagate. `may_have_applied` is True for a 5xx on a write (a 500 is not
+known to be atomic), a 2xx whose body is not a 207 envelope with a `results` list, a connection lost after the send,
+and any other error after the send; False for a 4xx, a request never sent, and an error from the auth-header fetch
+(it comes before the send). A 2xx whose `results` list differs in length from the chunk's records is a whole-chunk
+failure with `may_have_applied`: the results cannot be paired with the records. A `results` element that is not an
+object keeps its position as a failed placeholder with `mayHaveApplied` True (dropping it shifted every later
+result against `data`). No placeholder built from a 2xx answer carries a 2xx `code`: it has `code` 0 (an error
+status keeps its status). A chunk's `failed_count` is the larger of the failures counted from its per-record
+results (`_batch._record_failed`: status `Error`, a non-empty `errors`, or a non-2xx int `code`) and the
+envelope's int `failedCount`; `success_count` is the rest (`successCount` is not read). `BatchChunk.may_have_applied`
+is also True when any record result carries `mayHaveApplied: True`; `is_chunk_failure` stays False for such a
+chunk. `BatchChunk.is_chunk_failure` is also True for status 0 or >= 400 with an empty body. An
+exception that still leaves a worker is recorded in `_request_batched` as a failure with `may_have_applied` for a
+write. An `on_progress` that raises does not stop the batch: `BatchProgressCallbackError` (exported, with `.result`)
+is raised after the last chunk.
 
 Relatedly, `_build_params_string` percent-encodes and drops `None` values, so callers must NOT pre-encode.
 It keeps `,` literal and encodes a space as `%20`, not `+`: `econ_runs` comma-joins its `columns` filter,
@@ -339,7 +392,40 @@ DELETE (101 is a 400 or 500, verified live). `APIBase._filter_value_batches` de-
 splits it into batches of 100; `_get_items_in_value_batches` / `_count_items_in_value_batches` are the shared
 get/count loops over those batches. A `skip` or `cursor` filter with more than one batch raises `ValueError`
 (it would apply once per batch; `APIBase._paging_filters_in` is the shared test). An empty list is refused
-with `ValueError`: `_build_params_string` drops it, so the request would read or count every row.
+with `ValueError`: `_build_params_string` drops it, so the request would read or count every row. So is a list
+with a blank element (it would go out as `well=`); the values (all ids) are sent as text, stripped.
+
+**One blank-id rule: a blank value is refused, never dropped.** `APIBase._is_blank` (`None`, a value not equal to
+itself, i.e. a float NaN or pandas `NaT`, tested without importing pandas, an empty container, or a value whose
+text, `str()` for a non-`str`, is empty or only whitespace) is the one predicate
+behind `_require_nonblank_id`, `_optional_nonblank` (a filter that may be `None`), `_require_id_sequence`,
+`_split_ids`, `_filter_value_batches`, `_require_any_filter`, the name and date helpers below,
+`production._delete_filters` and `_refuse_delete_of_a_blank_id`. A filter that is `None` is left out; one that is
+given but blank raises `ValueError` naming the caller's keyword (dropping it widened a delete: `chosen_id=''` with a
+real `data_source` deleted by data source alone, through 3.3.1). What holds, and no more: **an id is a `str` or an
+integral number, not a `bool`** (`_is_id_value` / `_require_id_type`; `_as_integer` takes an `int` or any type with
+`__index__`, such as `numpy.int64`); the id helpers refuse a `list`, `bytes`, a `float` or any other type with
+`ValueError` naming the keyword (or `keyword[i]` for an element), and send an id as text, stripped (an integral
+number as `str(int(value))`; `_require_whole_number` takes the same numbers and returns an `int`). **Names are not ids**: a scenario, type-curve, saved-combo or qualifier name
+(`_require_nonblank_name`, `_optional_nonblank_name`, `_split_names`, `_require_any_filter(..., names=...)`) is a
+`str` only (`_require_name_type`), refused when blank and sent as given. A date filter (`_optional_nonblank_date`:
+the production and production-comment delete dates, the econ-run `startDate` / `endDate` / `date`) is a `str`, a
+`datetime.date` or a `datetime.datetime`, sent as its `str()`, stripped. Path ids in the url builders are NOT
+stripped, and are refused when blank only on a delete (`_refuse_delete_of_a_blank_id`). **Ids inside request
+BODIES** (the assignment `wellIds`, the inventory-plan and shapefile PATCH record `id`) are checked (blank or not
+an id raises `ValueError`) but sent as given, unstripped: the caller's dicts are not modified. An assignment DELETE
+record must name its `model`, and its `qualifierName` when it has the key.
+
+**An empty write is refused in `_request_items_pages_chunks`**: an empty `data` (except a DELETE with no
+`chunksize`, which goes as one request with no body), and a `chunksize` below 1. `_request_batched` refuses its
+own. A route that takes no body sends through `_send_for_item` (`post_econ_run_monthly_export`). Do not add
+per-site `_require_records` checks in front of `_post_items` / `_put_items` / `_patch_items`. Its callers are
+`_records_from`, the assignment DELETE checks (`_require_assignment_delete`), one `_send_for_item` body
+(`patch_production_comment_types`) and the v1 type-curve writes. `_send_for_item` is the one single-object
+helper (the type-curve mixin uses it too): an object body as it is; a list body's first element when that is an
+object, else `{}`; `{}` for any other JSON value; for an empty body (a 204 included) or a body that is not JSON,
+`{}` on a write (the write was applied; raising would report it failed) and `ValueError` on a GET or HEAD (a read
+applied nothing, and no object is not an empty object).
 
 **ComboCurve's project-scoped root volume listing was wrong until 48.1; the helper reads it checked.** With
 `project` and no `forecast`, `/v1/forecast-{daily,monthly}-volumes` returned short pages with no next link and
@@ -353,13 +439,17 @@ at a time: the server answers 400 to that pair (2026-12-08). See
 `docs/todo/closed/project-scoped-root-volumes-repeat-and-drop-rows.md`.
 
 **Async jobs share one poll helper, `APIBase._wait_for_job`**, which waits while the status is `pending` or
-`running` (`base.RUNNING_JOB_STATUSES`). Observed final statuses (dev, 2026-11-21/22): shapefile and formation
+`running` (`base.RUNNING_JOB_STATUSES`). The first pause is `poll_seconds`; each next one is 1.5 times longer, up
+to 10 s (`JOB_POLL_GROWTH`, `JOB_POLL_MAX_SECONDS`; a longer `poll_seconds` is kept), and the last pause is cut so
+that the final poll lands on the timeout. Observed final statuses (dev, 2026-11-21/22): shapefile and formation
 jobs and forecast exports end `successful`, econ exports end `complete`, and every kind fails as `failed`;
 an unknown export job id answers 200 with `failed`, not 404. A delete by id whose route answers 204 with an
 empty body must return `_delete_headers(url)`, never `_delete_items` (which parses the body and raises).
 
 **`APIBase.iter_pages(url, params)` is the public page iterator** (lazy, ComboCurve order, unsorted);
-`_get_items_iterator` delegates to it and stays, because a downstream server calls it.
+`_get_items_iterator` is deprecated (2026-12-14; removed in a 3.x release, not before 2027-01-31): it delegates to
+`iter_pages` and emits its `DeprecationWarning` on the first read, not at the call, so it stays lazy. Nothing in
+`src/` calls it, and the downstream MCP server calls only `iter_pages` (checked 2026-12-14); use `iter_pages`.
 `iter_pages_with_next_link(url, params)` yields the same pages as `Page(items, next_url)`, so a caller can see
 whether a next page was offered without requesting it; `iter_pages` yields `page.items` from it. Both follow
 `Link` through the one private `_request_pages_with_next_url` (the chunked-write loop,
@@ -390,7 +480,11 @@ raises must be in the reviewed `EXPECTED_EXCEPTIONS`.
 All three network tests read the collection through `tests/postman_collection.py`, which fetches it
 once per session and skips the caller when it is unusable; a new collection test uses it rather than
 its own `requests.get`. Offline transport doubles live in `tests/http_fakes.py`
-(`install_recording_transport`).
+(`install_recording_transport`); they and the route audit's `Recorder` replace `_transport._http_request`.
+`scripts/generate_route_coverage.py` imports `tests/route_manifest.py`, `tests/postman_collection.py` and
+`tests/http_fakes.py`, so none of them imports pytest at module load (`postman_collection.collection_requests`
+imports it inside; `http_fakes` quotes `MonkeyPatch`); `tests/test_route_coverage_script_imports.py` runs the
+script with pytest blocked.
 
 **Resource nesting mirrors the REST hierarchy** and is threaded through method arguments:
 `projects` → `projects/{project_id}/scenarios` and `projects/{project_id}/forecasts` →
@@ -409,7 +503,16 @@ collection since 2026-11-12; their docstring links use the collection names (`ge
 **Bundled reference data** lives in `assets/`: `wellHeader.json` populates `APIBase.REFERENCE_WELLHEADER`
 and `WELLHEADER_COLUMNS` (lowercased-name → canonical-name map); `econModels.json` populates `ECON_MODELS`.
 Each `econModels.json` entry carries `hasCompanyRoute` (false for Emission and FluidModel: ComboCurve has no
-company route for them; verified live 2026-09-30).
+company route for them; verified live 2026-09-30) and `hasQualifiers` (false for GeneralOptions and
+FluidModel: `econName=generalOptions` and `econName=fluidModel` on the scenario qualifier route answered 200 `{}`,
+while capex, escalation and depreciation answered a list, dev 2026-12-14; the C# SDK's claim that escalation and
+depreciation hold no qualifiers was contradicted). An econ name in any of its three forms, without case, resolves
+to its entry (`APIBase._econ_model_entry_in_any_form`; `_econ_model_entry` and the url builders take every form,
+and no two entries share a form). `get_scenario_qualifiers_url` sends the camelCase `qualifier` form and raises
+`ValueError` for an unknown name or a name without qualifiers (`APIBase._qualifier_econ_name`);
+`get_scenario_qualifiers` answers a known type without qualifiers with `{}` and sends nothing (the probed answer).
+`get_inventory_scenario_qualifiers_url` (a route never probed) sends any known type's camelCase form, with no
+`hasQualifiers` check, and raises only for an unknown name.
 `package-data` in `pyproject.toml` ships these in the wheel.
 
 **Module sizes / where the bulk is** (methods, `*_url` builders included, 2026-11-22): `_models_generated.py`

@@ -42,6 +42,9 @@ class EconModelEntry(TypedDict):
     # False when ComboCurve has no company route for this type (Emission and FluidModel answer 400;
     # verified live 2026-09-30) or the entry has no route at all.
     hasCompanyRoute: bool
+    # False when the scenario qualifier route holds no qualifiers for this type: only GeneralOptions, which a
+    # scenario holds once with no qualifier column (`econName=generalOptions` answered 200 `{}`, dev 2026-12-14).
+    hasQualifiers: bool
 
 
 ECON_MODELS: list[EconModelEntry] = json.loads((PACKAGE_ROOT / 'assets' / 'econModels.json').read_text())

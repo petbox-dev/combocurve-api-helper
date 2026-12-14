@@ -54,9 +54,9 @@ class Shapefiles(APIBase):
     a project route refuses. The public methods delegate to the private `_...` helpers, which take
     `project_id=None` for company scope.
 
-    A `name` filter is an exact, case-sensitive match; the `jobId` of an import may equal its `uploadId`
-    (the docs say not to rely on it, and nothing here does); a polygon ring is stored in the opposite
-    winding order to the one sent; layers that came into a project with a project copy read back zero
+    In the layers checked, a `name` filter was an exact, case-sensitive match; the `jobId` of an import equaled
+    its `uploadId` (the docs say not to rely on it, and nothing here does); a polygon ring was stored in the
+    opposite winding order to the one sent; layers that came into a project with a project copy read back zero
     features through the API.
     """
 
@@ -215,8 +215,7 @@ class Shapefiles(APIBase):
 
     def _post_shapefile_upload_import(self, project_id: Optional[str], upload_id: str, data: Item) -> Item:
         """Step 3: imports an uploaded zip as a layer; returns the job (`jobId`)."""
-        if not upload_id:
-            raise ValueError('upload_id must be a non-empty upload id')
+        upload_id = self._require_nonblank_id(upload_id, 'upload_id')
         self._require_create_scope(project_id, data)
         return self._send_for_item('post', self._shapefile_url(project_id, 'uploads', upload_id), data)
 
@@ -404,10 +403,13 @@ class Shapefiles(APIBase):
         self, job_id: str, timeout_seconds: float = JOB_WAIT_TIMEOUT_SECONDS, poll_seconds: float = JOB_POLL_SECONDS
     ) -> Item:
         """
-        Polls `get_company_shapefile_job` every `poll_seconds` until the job is no longer `pending` or
-        `running`, and returns it; check its `status`: a `failed` job is returned, not raised. Raises
+        Polls `get_company_shapefile_job` at growing intervals from `poll_seconds` until the job is no longer `pending`
+        or `running`, and returns it; check its `status`: a `failed` job is returned, not raised. Raises
         `TimeoutError` when it has not finished within `timeout_seconds`. Not an API route: it calls the job
         route repeatedly.
+
+        As a guide for `timeout_seconds`: an upload of a small layer has taken about 20 seconds, a failed
+        upload about 10, a delete about 30.
         """
         return self._wait_for_shapefile_job(None, job_id, timeout_seconds, poll_seconds)
 
@@ -495,8 +497,11 @@ class Shapefiles(APIBase):
         """
         records = self._records_from(data, 'layer record')
         ids = [record.get('id') for record in records]
-        if not all(ids):
-            raise ValueError('every layer record must carry an `id`')
+        if any(self._is_blank(layer_id) for layer_id in ids):
+            raise ValueError('every layer record must carry an `id` that is not blank')
+        for index, layer_id in enumerate(ids):
+            # Checked, then sent as given: the caller's record is not modified.
+            self._require_id_type(layer_id, f'data[{index}].id')
         repeated = sorted(str(layer_id) for layer_id, count in Counter(map(str, ids)).items() if count > 1)
         if repeated:
             raise ValueError(f'send one record per layer; repeated ids: {repeated}')
@@ -813,9 +818,10 @@ class Shapefiles(APIBase):
         poll_seconds: float = JOB_POLL_SECONDS,
     ) -> Item:
         """
-        Polls `get_project_shapefile_job` every `poll_seconds` until the job is no longer `pending` or
-        `running`, and returns it; check its `status`. Raises `TimeoutError` when it has not finished
-        within `timeout_seconds`. Not an API route: it calls the job route repeatedly.
+        Polls `get_project_shapefile_job` at growing intervals from `poll_seconds` until the job is no longer
+        `pending` or `running`, and returns it; check its `status`. Raises `TimeoutError` when it has not
+        finished within `timeout_seconds`. Not an API route: it calls the job route repeatedly. For a guide to
+        `timeout_seconds`, see `wait_for_company_shapefile_job`.
         """
         return self._wait_for_shapefile_job(project_id, job_id, timeout_seconds, poll_seconds)
 

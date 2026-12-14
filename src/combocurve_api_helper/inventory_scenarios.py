@@ -138,13 +138,17 @@ class InventoryScenarios(APIBase):
     ) -> str:
         """
         Returns the API url for the qualifiers of an inventory scenario, optionally of one econ name
-        (`econName`, camelCase). `filters` are added to the query (`econNames` and `qualifierNames` of the
-        delete).
+        (`econName`). `filters` are added to the query (`econNames` and `qualifierNames` of the delete).
+
+        `econ_name` is matched, without case, against every form of `econModels.json` (PascalCase, camelCase or
+        kebab) and sent in its camelCase form; an unknown name raises `ValueError` (left out, the read would return
+        every qualifier). Every known type is sent, those without `hasQualifiers` included: that list comes from a
+        probe of a regular scenario's qualifier route, and this route was not probed.
         """
         url = f'{self.get_inventory_scenario_by_id_url(project_id, scenario_id)}/qualifiers'
         query_filters = dict(filters or {})
         if econ_name is not None:
-            query_filters['econName'] = econ_name
+            query_filters['econName'] = self._qualifier_econ_name(econ_name, require_qualifiers=False)
         if not query_filters:
             return url
 
@@ -197,7 +201,6 @@ class InventoryScenarios(APIBase):
 
         https://docs.api.combocurve.com/api/post-project-inventory-scenarios
         """
-        self._require_records(data, 'inventory scenario')
         url = self.get_inventory_scenarios_url(project_id)
         return cast('list[WriteResponse]', self._post_items(url, data, chunksize=MAX_INVENTORY_SCENARIO_RECORDS))
 
@@ -285,9 +288,9 @@ class InventoryScenarios(APIBase):
         The route takes at most 500 records, 25,000 `wellIds` across them and 325,000
         scenario-well-assignments in total. This method sends one request and raises `ValueError` before
         sending for an empty `data`, more than 500 records, more than 25,000 `wellIds`, or a record that
-        names no well. It does not split the request: a failed later request would leave the earlier ones
-        applied, and the helper returns nothing that tells the caller which were sent. The 325,000 total is
-        not checked here.
+        names no well. It does not split the request (a failed later request would leave the earlier ones
+        applied): split `data` yourself. The 207 answers each record on its own. The 325,000 total is not
+        checked here.
 
         https://docs.api.combocurve.com/api/put-inventory-scenario-econ-model-assignments
         """
@@ -308,7 +311,9 @@ class InventoryScenarios(APIBase):
         Refused with `ValueError` before anything is sent: an empty `data`, more than 500 records (the
         route's maximum; one request, not split, because a second could leave the first applied), and a
         record without `allWells: true` whose `wellIds` is absent, empty, a bare `str` or holds an empty
-        id, since an empty selection would widen the delete.
+        id, since an empty selection would widen the delete. Also refused: a record without a `model` that is
+        a non-blank string, and a record whose `qualifierName` key is blank or null (leave the key out to name
+        no qualifier).
 
         https://docs.api.combocurve.com/api/delete-inventory-scenario-econ-model-assignments
 
@@ -379,7 +384,8 @@ class InventoryScenarios(APIBase):
         `modelId` (then only slots holding that forecast are cleared). P-series assignments cannot be
         cleared: assign another with `put_inventory_scenario_model_assignments`. All or nothing, as
         `delete_inventory_scenario_econ_model_assignments`, whose refusals (empty `data`, more than 500
-        records, a record naming no well) this method shares.
+        records, a record naming no well, a record without a non-blank string `model`, a `qualifierName`
+        key that is blank or null) this method shares.
 
         https://docs.api.combocurve.com/api/delete-inventory-scenario-model-assignments
 
@@ -415,12 +421,11 @@ class InventoryScenarios(APIBase):
         record (`NonWellEntityNotAssignable`).
 
         The route takes at most 500 records. This method sends one request and raises `ValueError` before
-        sending for an empty or a longer `data`; it does not split, because a failed later request would
-        leave the earlier ones applied with no sign of it in the result.
+        sending for an empty or a longer `data`; it does not split (a failed later request would leave the
+        earlier ones applied): split `data` yourself. The 207 answers each record on its own.
 
         https://docs.api.combocurve.com/api/put-inventory-scenario-lookup-tables-assignments
         """
-        self._require_records(data, 'assignment record')
         self._require_at_most(len(data), MAX_INVENTORY_LOOKUP_TABLE_ASSIGNMENT_RECORDS, 'data', 'records')
         url = self.get_inventory_scenario_lookup_table_assignments_url(project_id, scenario_id)
         return cast('list[WriteResponse]', self._put_items(url, data))
@@ -510,7 +515,6 @@ class InventoryScenarios(APIBase):
 
         https://docs.api.combocurve.com/api/post-inventory-scenario-qualifiers
         """
-        self._require_records(data, 'qualifier')
         url = self.get_inventory_scenario_qualifiers_url(project_id, scenario_id)
         return cast('list[WriteResponse]', self._post_items(url, data))
 
@@ -523,7 +527,6 @@ class InventoryScenarios(APIBase):
 
         https://docs.api.combocurve.com/api/put-inventory-scenario-qualifiers
         """
-        self._require_records(data, 'qualifier')
         url = self.get_inventory_scenario_qualifiers_url(project_id, scenario_id)
         return cast('list[WriteResponse]', self._put_items(url, data))
 

@@ -26,7 +26,7 @@ def test_directional_survey_batch_posts_the_records_to_the_batch_route(monkeypat
 
 def test_directional_survey_batch_refuses_an_empty_list(monkeypatch: pytest.MonkeyPatch) -> None:
     transport = install_recording_transport(monkeypatch)
-    with pytest.raises(ValueError, match='at least one directional survey'):
+    with pytest.raises(ValueError, match='at least one record'):
         Directional(auth=StubAuth()).post_directional_surveys_batch([])
     assert transport.calls == []
 

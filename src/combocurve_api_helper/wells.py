@@ -177,7 +177,11 @@ class Wells(APIBase):
         the number of wells deleted.
         """
         filters = self._require_any_filter(
-            {'chosenID': chosen_id, 'dataSource': data_source, 'id': well_id},
+            {
+                'chosenID': ('chosen_id', chosen_id),
+                'dataSource': ('data_source', data_source),
+                'id': ('well_id', well_id),
+            },
             'chosen_id, data_source, or well_id',
         )
 
@@ -271,7 +275,8 @@ class Wells(APIBase):
 
         `data` is sent in requests of at most 1,000 records (`POST_PATCH_PUT_LIMIT`), and the list holds
         one 207 envelope per request. The requests are independent: if a later one fails, the earlier ones
-        stay applied. A record the server cannot apply is reported in its envelope's `results`, not raised.
+        stay applied, and the error is a `PartialWriteError` carrying their envelopes and `records_applied`.
+        A record the server cannot apply is reported in its envelope's `results`, not raised.
         An empty `data` raises `ValueError` before anything is sent.
 
         https://docs.api.combocurve.com/api/patch-project-company-wells
@@ -364,7 +369,6 @@ class Wells(APIBase):
             "successCount": 123
         }
         """
-        self._require_records(data, 'well record')
         url = self.get_project_company_wells_url(project_id)
         wells = cast('list[WriteResponse]', self._patch_items(url, data, POST_PATCH_PUT_LIMIT))
 
@@ -386,7 +390,11 @@ class Wells(APIBase):
         the number of wells deleted.
         """
         filters = self._require_any_filter(
-            {'chosenID': chosen_id, 'dataSource': data_source, 'id': well_id},
+            {
+                'chosenID': ('chosen_id', chosen_id),
+                'dataSource': ('data_source', data_source),
+                'id': ('well_id', well_id),
+            },
             'chosen_id, data_source, or well_id',
         )
 
@@ -480,7 +488,11 @@ class Wells(APIBase):
         the number of wells deleted.
         """
         filters = self._require_any_filter(
-            {'chosenID': chosen_id, 'dataSource': data_source, 'id': well_id},
+            {
+                'chosenID': ('chosen_id', chosen_id),
+                'dataSource': ('data_source', data_source),
+                'id': ('well_id', well_id),
+            },
             'chosen_id, data_source, or well_id',
         )
 

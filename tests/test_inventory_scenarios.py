@@ -49,9 +49,32 @@ def test_urls() -> None:
         f'{SCENARIO_URL}/assignments/lookup-tables/{TABLE_ID}'
     )
     assert api.get_inventory_scenario_qualifiers_url(PROJECT_ID, SCENARIO_ID) == f'{SCENARIO_URL}/qualifiers'
-    assert api.get_inventory_scenario_qualifiers_url(PROJECT_ID, SCENARIO_ID, 'fluidModel') == (
-        f'{SCENARIO_URL}/qualifiers?econName=fluidModel'
+    assert api.get_inventory_scenario_qualifiers_url(PROJECT_ID, SCENARIO_ID, 'OwnershipReversion') == (
+        f'{SCENARIO_URL}/qualifiers?econName=ownershipReversion'
     )
+
+
+@pytest.mark.parametrize(
+    ('econ_name', 'sent'),
+    [
+        ('FluidModel', 'fluidModel'),
+        ('fluidModel', 'fluidModel'),
+        ('fluid-models', 'fluidModel'),
+        ('GeneralOptions', 'generalOptions'),
+        ('general-options', 'generalOptions'),
+        ('ownership-reversions', 'ownershipReversion'),
+        ('Forecast', 'forecast'),
+    ],
+)
+def test_the_inventory_qualifier_url_sends_any_known_type_in_its_camel_case_form(econ_name: str, sent: str) -> None:
+    # This route was never probed, so the scenario route's `hasQualifiers` list is not applied to it.
+    url = _api().get_inventory_scenario_qualifiers_url(PROJECT_ID, SCENARIO_ID, econ_name)
+    assert url == f'{SCENARIO_URL}/qualifiers?econName={sent}'
+
+
+def test_the_inventory_qualifier_url_refuses_an_unknown_name() -> None:
+    with pytest.raises(ValueError, match='not an econ model name'):
+        _api().get_inventory_scenario_qualifiers_url(PROJECT_ID, SCENARIO_ID, 'NotAType')
 
 
 def test_list_follows_every_page_in_api_order(monkeypatch: MonkeyPatch) -> None:
@@ -274,20 +297,20 @@ def test_lookup_table_unassign_refusals(monkeypatch: MonkeyPatch, table_id: str,
 def test_qualifiers(monkeypatch: MonkeyPatch) -> None:
     transport = install_recording_transport(
         monkeypatch,
-        FakeResponse(200, {'fluidModel': ['Default']}),
+        FakeResponse(200, {'capex': ['Default']}),
         FakeResponse(207, ENVELOPE),
         FakeResponse(207, ENVELOPE),
         FakeResponse(204),
     )
     api = _api()
-    assert api.get_inventory_scenario_qualifiers(PROJECT_ID, SCENARIO_ID, 'fluidModel') == {'fluidModel': ['Default']}
+    assert api.get_inventory_scenario_qualifiers(PROJECT_ID, SCENARIO_ID, 'Capex') == {'capex': ['Default']}
     api.post_inventory_scenario_qualifiers(PROJECT_ID, SCENARIO_ID, [{'econModel': 'fluidModel', 'name': 'Q'}])
     api.put_inventory_scenario_qualifiers(
         PROJECT_ID, SCENARIO_ID, [{'econModel': 'fluidModel', 'name': 'Q', 'newName': 'R'}]
     )
     api.delete_inventory_scenario_qualifiers(PROJECT_ID, SCENARIO_ID, 'fluidModel', 'R')
     assert transport.methods_and_urls == [
-        ('GET', f'{SCENARIO_URL}/qualifiers?econName=fluidModel'),
+        ('GET', f'{SCENARIO_URL}/qualifiers?econName=capex'),
         ('POST', f'{SCENARIO_URL}/qualifiers'),
         ('PUT', f'{SCENARIO_URL}/qualifiers'),
         ('DELETE', f'{SCENARIO_URL}/qualifiers?econNames=fluidModel&qualifierNames=R'),

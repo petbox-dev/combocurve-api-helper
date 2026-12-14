@@ -136,6 +136,8 @@ def test_bulk_patch_refuses_an_empty_list_and_a_record_without_an_id(monkeypatch
         _api().patch_project_inventory_plans(PROJECT_ID, [])
     with pytest.raises(ValueError, match='needs an id'):
         _api().patch_project_inventory_plans(PROJECT_ID, [{'name': 'Sample Plan A'}])
+    with pytest.raises(ValueError, match='needs an id'):
+        _api().patch_project_inventory_plans(PROJECT_ID, [{'id': ' ', 'name': 'Sample Plan A'}])
     assert recorder.calls == []
 
 

@@ -97,9 +97,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_actual_forecast_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one ActualOrForecast model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "ActualOrForecast", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "ActualOrForecast", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_capex_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "Capex", filters)
@@ -156,9 +161,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_capex_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one Capex model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "Capex", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "Capex", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_date_settings_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "Dates", filters)
@@ -215,9 +225,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_date_settings_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one Dates model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "Dates", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "Dates", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_depreciation_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "Depreciation", filters)
@@ -274,9 +289,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_depreciation_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one Depreciation model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "Depreciation", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "Depreciation", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_differentials_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "Differentials", filters)
@@ -333,9 +353,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_differentials_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one Differentials model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "Differentials", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "Differentials", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_emissions_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "Emission", filters)
@@ -392,9 +417,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_emissions_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one Emission model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "Emission", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "Emission", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_escalations_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "Escalation", filters)
@@ -451,9 +481,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_escalations_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one Escalation model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "Escalation", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "Escalation", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_expenses_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "Expenses", filters)
@@ -510,9 +545,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_expenses_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one Expenses model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "Expenses", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "Expenses", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_fluid_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "FluidModel", filters)
@@ -569,9 +609,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_fluid_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one FluidModel model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "FluidModel", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "FluidModel", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_operations_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "Operations", filters)
@@ -628,9 +673,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_operations_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one Operations model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "Operations", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "Operations", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_ownership_reversions_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "OwnershipReversion", filters)
@@ -687,9 +737,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_ownership_reversions_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one OwnershipReversion model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "OwnershipReversion", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "OwnershipReversion", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_pricing_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "Pricing", filters)
@@ -746,9 +801,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_pricing_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one Pricing model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "Pricing", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "Pricing", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_production_taxes_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "ProductionTaxes", filters)
@@ -805,9 +865,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_production_taxes_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one ProductionTaxes model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "ProductionTaxes", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "ProductionTaxes", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_reserves_categories_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "ReservesCategory", filters)
@@ -864,9 +929,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_reserves_categories_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one ReservesCategory model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "ReservesCategory", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "ReservesCategory", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_riskings_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "Risking", filters)
@@ -923,9 +993,14 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_riskings_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one Risking model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "Risking", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "Risking", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)
 
     def get_stream_properties_models_url(self, project_id: str, filters: dict[str, str] | None = None) -> str:
         return self.get_econ_models_by_type_url(project_id, "StreamProperties", filters)
@@ -982,6 +1057,11 @@ class _GeneratedModelMethods(_EconModelMethodsBase):
     def delete_stream_properties_assignments_by_id(
             self, project_id: str, model_id: str, scenario_id: str,
             qualifier_name: str | None = None, wells: str | Sequence[str] | None = None,
-            all_wells: bool | None = None) -> list[Response]:
+            all_wells: bool | None = None, incremental_index: int | None = None) -> list[Response]:
+        """Unassigns one StreamProperties model from wells of a scenario. Same behavior as
+        `delete_econ_model_assignments_by_type_by_id`, which documents the route, `incremental_index` and
+        what the C# SDK says about `qualifier_name`.
+        """
         return self.delete_econ_model_assignments_by_type_by_id(
-            project_id, "StreamProperties", model_id, scenario_id, qualifier_name, wells, all_wells)
+            project_id, "StreamProperties", model_id, scenario_id, qualifier_name, wells, all_wells,
+            incremental_index)

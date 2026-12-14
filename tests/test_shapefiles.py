@@ -195,6 +195,7 @@ def test_patch_sends_one_request_of_records(monkeypatch: pytest.MonkeyPatch) -> 
     [
         ([], 'at least one'),
         ([{'description': 'no id'}], 'carry an `id`'),
+        ([{'id': '  ', 'description': 'blank id'}], 'carry an `id`'),
         ([{'id': 's1', 'color': '#000000'}, {'id': 's2'}, {'id': 's1', 'name': 'x'}], r"repeated ids: \['s1'\]"),
     ],
 )
@@ -226,7 +227,16 @@ def test_upload_refuses_an_unknown_content_type_and_an_empty_upload_id(monkeypat
         api.post_company_shapefile_upload('text/plain')
     with pytest.raises(ValueError, match='upload_id'):
         api.post_company_shapefile_upload_import('', {'name': 'n'})
+    with pytest.raises(ValueError, match='upload_id'):
+        api.post_company_shapefile_upload_import('   ', {'name': 'n'})
     assert transport.calls == []
+
+
+def test_the_upload_import_sends_the_upload_id_stripped(monkeypatch: pytest.MonkeyPatch) -> None:
+    transport = _install(monkeypatch, FakeResponse(200, {'jobId': 'j1'}))
+    _api().post_company_shapefile_upload_import(' u1 ', {'name': 'n', 'scope': 'company'})
+    [call] = transport.calls
+    assert call.url.endswith('/uploads/u1')
 
 
 def test_the_signed_upload_sends_only_the_ticket_headers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -304,15 +314,15 @@ def test_wait_returns_a_failed_job_without_raising(monkeypatch: pytest.MonkeyPat
     assert _api().wait_for_company_shapefile_job('j1') == failed
 
 
-def test_wait_raises_when_the_next_poll_would_pass_the_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_wait_raises_when_no_time_is_left_after_a_poll(monkeypatch: pytest.MonkeyPatch) -> None:
     running = {'jobId': 'j1', 'status': 'running'}
     transport = _install(monkeypatch, *(FakeResponse(200, running) for _ in range(4)))
     clock = install_fake_clock(monkeypatch)
-    # Polls at 0, 1 and 2; a poll at 3 would pass 2.5, so it raises after the third poll.
+    # Polls at 0, 1 and 2.5 (pauses 1 and 1.5); no time is left after the third, so it raises.
     with pytest.raises(TimeoutError, match='still'):
         _api().wait_for_company_shapefile_job('j1', timeout_seconds=2.5, poll_seconds=1.0)
     assert len(transport.calls) == 3
-    assert clock.sleeps == [1.0, 1.0]
+    assert clock.sleeps == [1.0, 1.5]
 
 
 def test_wait_still_polls_at_exactly_the_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -320,10 +330,11 @@ def test_wait_still_polls_at_exactly_the_timeout(monkeypatch: pytest.MonkeyPatch
     done = {'jobId': 'j1', 'status': 'successful', 'result': {'shapefileId': 's1'}}
     transport = _install(monkeypatch, *(FakeResponse(200, running) for _ in range(3)), FakeResponse(200, done))
     clock = install_fake_clock(monkeypatch)
-    # Timeout 3.0: the poll at 3 is not after the deadline, so it is made and sees the finished job.
+    # Timeout 3.0: polls at 0, 1 and 2.5; the next pause (2.25) is cut to the 0.5 left, so the poll at 3 is
+    # made and sees the finished job.
     assert _api().wait_for_company_shapefile_job('j1', timeout_seconds=3.0, poll_seconds=1.0) == done
     assert len(transport.calls) == 4
-    assert clock.sleeps == [1.0, 1.0, 1.0]
+    assert clock.sleeps == [1.0, 1.5, 0.5]
 
 
 def _upload_responses(final_job: Item) -> list[FakeResponse]:

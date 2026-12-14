@@ -43,8 +43,10 @@ class ProductionComments(APIBase):
       207 result).
     - One write request carries at most 200 records (201 answers 400 `RecordCountError`); the write methods
       send `data` in batches of `WRITE_LIMIT` and return one 207 envelope per batch. The batches go one after
-      another; if a later batch raises, the earlier ones stay applied and their envelopes are not returned, so
-      sending the same POST again creates those comments twice (a PUT or PATCH by id can be sent again).
+      another; if a later batch raises, the earlier ones stay applied and the error is a `PartialWriteError`
+      of the type raised, carrying their envelopes and `records_applied`: resume a POST at
+      `data[records_applied:]`, because sending the same POST again creates those comments twice (a PUT or
+      PATCH by id can be sent again).
     - The list route has no `id` filter (400 `FieldNameFilterError`); read one comment with `*_by_id`.
     - A delete by well needs `startDate` and `endDate` both, and they select the comment whose stored dates
       equal them exactly, not a range: a wider range, or the dates without their time part, deletes nothing
@@ -126,19 +128,22 @@ class ProductionComments(APIBase):
         together are refused too: the documentation describes them as alternatives and names no behavior for the
         pair.
         """
-        if production_comment_id and well_id:
-            raise ValueError('pass production_comment_id or well_id, not both')
         filters = APIBase._require_any_filter(
-            {'id': production_comment_id, 'well': well_id}, 'production_comment_id or well_id'
+            {'id': ('production_comment_id', production_comment_id), 'well': ('well_id', well_id)},
+            'production_comment_id or well_id',
         )
-        if not well_id and (start_date or end_date):
+        if 'id' in filters and 'well' in filters:
+            raise ValueError('pass production_comment_id or well_id, not both')
+        start = APIBase._optional_nonblank_date(start_date, 'start_date')
+        end = APIBase._optional_nonblank_date(end_date, 'end_date')
+        if 'well' not in filters and (start is not None or end is not None):
             raise ValueError('start_date and end_date filter a delete by well; pass well_id with them')
-        if well_id and not (start_date and end_date):
+        if 'well' in filters and (start is None or end is None):
             raise ValueError('a delete by well_id needs both start_date and end_date')
-        if start_date:
-            filters['startDate'] = start_date
-        if end_date:
-            filters['endDate'] = end_date
+        if start is not None:
+            filters['startDate'] = start
+        if end is not None:
+            filters['endDate'] = end
         return filters
 
     ###########
@@ -217,8 +222,9 @@ class ProductionComments(APIBase):
         and `note`. The response is 207 Multi-Status: a record the server refuses is reported in `results`, not
         raised. An empty list raises `ValueError` before anything is sent.
         `data` is sent in batches of 200 records (`WRITE_LIMIT`, the route's maximum per request), one 207
-        envelope per batch. If a later batch raises, the earlier batches stay applied and nothing reports them
-        (see the class docstring). `endDate` must be strictly after `startDate`.
+        envelope per batch. If a later batch raises, the earlier batches stay applied and the error is a
+        `PartialWriteError` that carries their envelopes (see the class docstring). `endDate` must be
+        strictly after `startDate`.
 
         https://docs.api.combocurve.com/api/post-production-comments
 
@@ -271,8 +277,9 @@ class ProductionComments(APIBase):
         `post_company_production_comments`. The response is 207 Multi-Status: a record the server refuses is
         reported in `results`, not raised. An empty list raises `ValueError` before anything is sent.
         `data` is sent in batches of 200 records (`WRITE_LIMIT`, the route's maximum per request), one 207
-        envelope per batch. If a later batch raises, the earlier batches stay applied and nothing reports them
-        (see the class docstring). `endDate` must be strictly after `startDate`.
+        envelope per batch. If a later batch raises, the earlier batches stay applied and the error is a
+        `PartialWriteError` that carries their envelopes (see the class docstring). `endDate` must be
+        strictly after `startDate`.
 
         https://docs.api.combocurve.com/api/put-production-comments
 
@@ -325,8 +332,9 @@ class ProductionComments(APIBase):
         change; fields left out are kept. The response is 207 Multi-Status: a record the server refuses is
         reported in `results`, not raised. An empty list raises `ValueError` before anything is sent.
         `data` is sent in batches of 200 records (`WRITE_LIMIT`, the route's maximum per request), one 207
-        envelope per batch. If a later batch raises, the earlier batches stay applied and nothing reports them
-        (see the class docstring). `endDate` must be strictly after `startDate`.
+        envelope per batch. If a later batch raises, the earlier batches stay applied and the error is a
+        `PartialWriteError` that carries their envelopes (see the class docstring). `endDate` must be
+        strictly after `startDate`.
 
         https://docs.api.combocurve.com/api/patch-production-comments
 
@@ -485,8 +493,9 @@ class ProductionComments(APIBase):
         `endDate` and `note`. The response is 207 Multi-Status: a record the server refuses is reported in
         `results`, not raised. An empty list raises `ValueError` before anything is sent.
         `data` is sent in batches of 200 records (`WRITE_LIMIT`, the route's maximum per request), one 207
-        envelope per batch. If a later batch raises, the earlier batches stay applied and nothing reports them
-        (see the class docstring). `endDate` must be strictly after `startDate`.
+        envelope per batch. If a later batch raises, the earlier batches stay applied and the error is a
+        `PartialWriteError` that carries their envelopes (see the class docstring). `endDate` must be
+        strictly after `startDate`.
 
         https://docs.api.combocurve.com/api/post-project-production-comments
 
@@ -539,8 +548,9 @@ class ProductionComments(APIBase):
         in `post_project_production_comments`. The response is 207 Multi-Status: a record the server refuses is
         reported in `results`, not raised. An empty list raises `ValueError` before anything is sent.
         `data` is sent in batches of 200 records (`WRITE_LIMIT`, the route's maximum per request), one 207
-        envelope per batch. If a later batch raises, the earlier batches stay applied and nothing reports them
-        (see the class docstring). `endDate` must be strictly after `startDate`.
+        envelope per batch. If a later batch raises, the earlier batches stay applied and the error is a
+        `PartialWriteError` that carries their envelopes (see the class docstring). `endDate` must be
+        strictly after `startDate`.
 
         https://docs.api.combocurve.com/api/put-project-production-comments
 
@@ -593,8 +603,9 @@ class ProductionComments(APIBase):
         field to change; fields left out are kept. The response is 207 Multi-Status: a record the server refuses
         is reported in `results`, not raised. An empty list raises `ValueError` before anything is sent.
         `data` is sent in batches of 200 records (`WRITE_LIMIT`, the route's maximum per request), one 207
-        envelope per batch. If a later batch raises, the earlier batches stay applied and nothing reports them
-        (see the class docstring). `endDate` must be strictly after `startDate`.
+        envelope per batch. If a later batch raises, the earlier batches stay applied and the error is a
+        `PartialWriteError` that carries their envelopes (see the class docstring). `endDate` must be
+        strictly after `startDate`.
 
         https://docs.api.combocurve.com/api/patch-project-production-comments
 

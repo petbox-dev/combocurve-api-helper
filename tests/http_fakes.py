@@ -5,18 +5,27 @@ One copy, so a double cannot drift from production on its own. `FakeResponse` ma
 `requests.Response` the transport reads, including the error paths: `headers` is case-insensitive,
 `raise_for_status` raises `HTTPError` at 400 and above, and `json()` raises
 `requests.exceptions.JSONDecodeError` for a body that is not JSON (a gateway's HTML error page).
+
+The transport hands every request to `requests` in one function, `_transport._http_request` (on a
+per-thread `requests.Session`); the recording transports replace that function. Patching
+`requests.request` intercepts nothing.
+
+This module does not import pytest at run time (`MonkeyPatch` is a quoted annotation only), because
+`scripts/generate_route_coverage.py` imports it through `tests/route_manifest.py`.
 """
 
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Optional, Union
+from typing import TYPE_CHECKING, Any, Optional, Union
 
 import requests
-from pytest import MonkeyPatch
 from requests.structures import CaseInsensitiveDict
 
-from combocurve_api_helper import ComboCurveAPI
+from combocurve_api_helper import ComboCurveAPI, _transport
+
+if TYPE_CHECKING:
+    from pytest import MonkeyPatch
 
 V1 = ComboCurveAPI.API_BASE_URL
 V2 = ComboCurveAPI.API_BASE_URL_V2
@@ -94,15 +103,15 @@ class RecordedCall:
 
 @dataclass
 class RecordingTransport:
-    """Stands in for `requests.request` and keeps every call. It answers the queued `responses` in
+    """Stands in for `_transport._http_request` and keeps every call. It answers the queued `responses` in
     order; one request more than there are responses raises `IndexError`, so an extra request does not
     pass unseen. With `respond` set instead, it answers every request with `respond(call)`: for a
     response that depends on the request (a batch chunk's 207 echoes its records) or for a request
     count the test does not fix (threads). A queued exception is raised instead of answered (a connection
     failure, a timeout).
 
-    The signature is the keyword set `_transport._send_request` (re-exported from `base`) passes, plus
-    `data` for the raw upload in `shapefiles.py`, so an unexpected keyword fails."""
+    The signature is the keyword set of `_transport._http_request` (the API request passes `json`, the raw
+    upload in `shapefiles.py` passes `data`), so an unexpected keyword fails."""
 
     responses: list[Union[FakeResponse, BaseException]]
     calls: list[RecordedCall] = field(default_factory=list)
@@ -134,22 +143,22 @@ class RecordingTransport:
 
 
 def install_recording_transport(
-    monkeypatch: MonkeyPatch, *responses: Union[FakeResponse, BaseException]
+    monkeypatch: 'MonkeyPatch', *responses: Union[FakeResponse, BaseException]
 ) -> RecordingTransport:
-    """Patch `requests.request` with a `RecordingTransport` that answers (or raises) `responses` in order;
-    returns it."""
+    """Patch `_transport._http_request` with a `RecordingTransport` that answers (or raises) `responses` in
+    order; returns it."""
     transport = RecordingTransport(list(responses))
-    monkeypatch.setattr(requests, 'request', transport)
+    monkeypatch.setattr(_transport, '_http_request', transport)
     return transport
 
 
 def install_responding_transport(
-    monkeypatch: MonkeyPatch, respond: Callable[[RecordedCall], FakeResponse]
+    monkeypatch: 'MonkeyPatch', respond: Callable[[RecordedCall], FakeResponse]
 ) -> RecordingTransport:
-    """Patch `requests.request` with a `RecordingTransport` that answers every request with
+    """Patch `_transport._http_request` with a `RecordingTransport` that answers every request with
     `respond(call)`; returns it."""
     transport = RecordingTransport([], respond=respond)
-    monkeypatch.setattr(requests, 'request', transport)
+    monkeypatch.setattr(_transport, '_http_request', transport)
     return transport
 
 
@@ -178,7 +187,7 @@ class FakeClock:
         self.now += seconds
 
 
-def install_fake_clock(monkeypatch: MonkeyPatch) -> FakeClock:
+def install_fake_clock(monkeypatch: 'MonkeyPatch') -> FakeClock:
     """Patch `time.monotonic` and `time.sleep` with a `FakeClock`; returns it."""
     clock = FakeClock()
     monkeypatch.setattr(time, 'monotonic', clock.monotonic)

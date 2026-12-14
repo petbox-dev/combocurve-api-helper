@@ -18,20 +18,105 @@ in ComboCurve's C# SDK docs (read 2026-12-08).
   longer say what was cleared. Read `failedCount` / `results`. Without `qualifier_name` the active qualifier
   of each column is cleared (as before); with it, that qualifier, and an unknown name fails the whole
   request (404 `QualifierNotFound`). Verified live on dev.
-- **A chunked write refuses an empty `data` with `ValueError('data must hold at least one record')`** before
-  any request. A write with a per-request cap (wells, type curves, forecast parameters, and every write split
-  in this release) used to send nothing and return `[]` for an empty list, as if it had been applied (the
-  methods first split in this release sent a body-less request). A caller
-  that passes a possibly empty list must check it first. If a later request of a split write fails, the earlier
-  requests stay applied and their envelopes are lost with the raised error.
+
+### Changed (inputs refused that used to widen a request; may break callers)
+
+- **A blank filter value (empty or whitespace only) on a filtered delete raises `ValueError`** instead of being
+  dropped. `delete_project_wells(chosen_id='', data_source='X')` used to delete by `dataSource` alone (company-wide
+  for `delete_company_wells`). The same holds for `delete_project_company_wells`, `delete_scenarios`,
+  `delete_type_curves`, `delete_project_proposed_wells` and the production-comment deletes. A filter left as
+  `None` is still omitted.
+- **A blank `start_date` / `end_date` on the four production deletes raises `ValueError`**; it was dropped,
+  which widened the delete to every date of the well.
+- **An empty `data` raises `ValueError` before any request** (the message starts `data must hold at least one`):
+  every POST, PUT or PATCH (those without a per-request cap sent a request with no body; those with one sent
+  nothing and returned `[]`, as if the write had been applied), a DELETE given a `chunksize`, the batched writes
+  (`put_forecast_parameters_batched`, `put_project_monthly_productions_batched`, which returned a clean, empty
+  result) and the v1-shaped `put_type_curves` (which read the type curves first). A `chunksize` below 1 raises
+  too. A caller that passes a possibly empty list must check it first.
+- **A blank element of a repeated-key filter list raises `ValueError`** (`get_company_monthly_productions({'well':
+  ['', id]})` sent `well=&well=<id>`); the elements are sent stripped.
+- **The scenario and inventory-scenario model-assignment deletes refuse a record** without a non-blank `model`,
+  or with a blank or null `qualifierName`.
+- **`post_directional_surveys_batch` refuses a single dict** (it was sent as its key names).
+- **`get_scenario_qualifiers` / `get_inventory_scenario_qualifiers` send `econ_name` in its camelCase form**
+  and take any of its three forms (`OwnershipReversion`, `ownershipReversion`, `ownership-reversions`, matched
+  without case). An unknown name raises `ValueError`; they used to warn and read every qualifier of the scenario.
+  `get_scenario_qualifiers` returns `{}` without a request for a known type without qualifiers: GeneralOptions
+  and FluidModel have none, and the route answered `{}` for both on dev, while capex, escalation and depreciation
+  answered a list. `econModels.json` entries carry `hasQualifiers` (false for those two).
+  `get_inventory_scenario_qualifiers` sends every known type (the inventory route is not verified live).
+- Filter values and the ids the shared helpers take are sent stripped of surrounding whitespace, including
+  `scenario_id` on `delete_econ_model_assignments_by_type_by_id`. **Names are sent as given**: a scenario,
+  type-curve, saved-combo or qualifier name (`delete_scenarios(scenario_name=' Base ')` sends `name=%20Base%20`,
+  `qualifier_name` on the by-type assignment delete, the lookup-table unassign, a sequence of `qualifier_names`)
+  is refused when blank and not stripped; a comma-joined `str` of names is still split and stripped around the
+  commas. Path ids in url builders are not stripped; a blank one is refused on a delete.
+- A value that is not a `str` (a `datetime.date` or `datetime.datetime` on a production delete, an int id) is
+  sent as its `str()`; the blank checks raised `AttributeError` on it. Any other type raises `ValueError` naming
+  the keyword: an id is a `str` or an integral number (an `int` or any type with `__index__`, such as
+  `numpy.int64`, sent as `str(int(value))`; not a `bool`), a name is a `str`, so a list, bytes or float is refused
+  where it used to be sent as its `str()`. A value not equal to itself is blank: a float NaN, and pandas `NaT`,
+  which the production deletes, production-comment deletes and econ-run date filters sent as `NaT`. The `id` of a `patch_company_shapefiles` /
+  `patch_project_inventory_plans` record is checked the same way (`False` is refused) and sent as given.
+- The blank-filter message names the method's keyword (`chosen_id is blank`), not the API key (`chosenID`).
+- `post_project_shapefile_upload_import` / `post_company_shapefile_upload_import` refuse a whitespace-only
+  `upload_id` and send it stripped; `patch_company_shapefiles` and `patch_project_inventory_plans` refuse a record
+  whose `id` is only whitespace.
+
+### Changed (transport)
+
+- Single-object methods (`APIBase._send_for_item`, which the type-curve mixin now uses too): a list body gives its
+  first element when that is an object, else `{}`; any other non-object JSON value gives `{}`; a 2xx body that is
+  not JSON gives `{}` on a write (the write was applied) and raises `ValueError` on a read; so does an empty body
+  (`{}` on a write, `ValueError` on a GET or HEAD). The type-curve methods gave `{}` for a list body; the other
+  single-object methods raised on a non-JSON body and returned a list's first element whatever it was.
+- A write (POST, PUT, PATCH, DELETE) on a thread whose last request ended more than 30 s before goes on new
+  connections: a pooled connection dropped while idle fails a write that cannot be sent again safely. Reads keep
+  the pooled connections.
+- `wait_for_*` methods: the pause between polls starts at `poll_seconds` and grows by half each poll, up to
+  10 s; the last pause is cut so the final poll comes at the timeout (about 11 polls for a 70 s export, not 36).
+- Requests reuse connections: the transport sends on one `requests.Session` per thread. Code that patched
+  `requests.request` to intercept the transport must patch `combocurve_api_helper._transport._http_request`.
+  A thread's replaced session (after an idle write) no longer leaves its close-at-thread-exit hook behind: one
+  hook per thread, however many replacements.
+- A batched write whose `on_progress` callback raises finishes the batch, then raises
+  `BatchProgressCallbackError` carrying the result (it raised the callback's own exception at the first failure
+  and discarded the result).
+
+### Changed (page sizes and parameters ComboCurve's C# SDK documents, 2026-12-14)
+
+- **Larger pages, each checked on dev with read-only GETs** (the next value up answered 400): forecast wells
+  `take` 1,000 (was 200); project and company production-taxes models 5,000 (was 200, for the type named in any
+  of its forms, `ProductionTaxes`, `productionTaxes`, `production-taxes`, without case; other econ-model types
+  stay at 200); monthly econ results 1,000 (was 200); econ-run monthly export reads 2,000 per page (was 100).
+- `delete_scenarios` takes a sequence of names and of ids (at most 100 each, sent as repeated `name` / `id`
+  keys; more, an empty sequence or a blank value raises `ValueError`, and so does an iterable that is not a
+  sequence, such as a set or a generator). One `str` still works as before. Documented by the SDK; not run live.
+- `get_econ_runs` and `get_econ_run_by_id` (with `add_combo_names=True`) give a run whose combo-names read
+  answers 404 `comboNames: []` instead of failing the whole listing; the SDK documents that 404 for a run with
+  no one-liners (not seen live). A 404 whose body names `EconRunNotFoundError` (in its name, code or message)
+  still raises. `get_econ_run_combo_names` alone still raises.
 
 ### Added
 
+- Parameters ComboCurve's C# SDK documents (2026-12-14): `incremental_index` on
+  `delete_econ_model_assignments_by_type_by_id` and every generated `delete_<type>_assignments_by_id`;
+  `combo_name`, `date`, `well` on `post_econ_run_monthly_export`; `combo_name`, `start_date`, `end_date` on
+  `get_econ_run_monthly_econ_result_by_id` (verified on dev); `expiration_hours` (the download url's lifetime,
+  as the SDK documents it; the 1 to 24 range, checked before the request, was verified on dev) on the four
+  `get_export_*_by_job_id` reads and the four `wait_for_export_*` methods; `delete_type_curves` (a `bool` only)
+  on `delete_forecast_by_id`; `settings` on `post_forecast_run`; `filters` (`userId`, `email`, `project`, `role`;
+  verified on dev; a blank value raises `ValueError`, and so does a value that is not a `str` or a sequence of
+  `str`, other than a whole-number `skip` / `take`) on `get_users_roles`. The ones not verified live say so
+  in their docstrings. `incremental_index` must be a whole number of at least 0 (an integral number such as
+  `numpy.int64` is taken), on the econ-model and lookup-table assignment deletes alike.
+- `PartialWriteError` and `BatchProgressCallbackError`, exported from the package.
 - General options per scenario (`GeneralOptionsAssignments`): `get_scenario_general_options_model(project_id,
   scenario_id)` returns the model a scenario holds (or None), `put_scenario_general_options_model(project_id,
   scenario_id, model_id)` assigns one and `unassign_scenario_general_options_model(project_id,
-  scenario_id, model_id)` unassigns it (the model itself stays; ComboCurve unassigns whichever model the
-  scenario holds, also when `model_id` names another general-options model). General options are assigned per scenario, with no wells and no
+  scenario_id, model_id)` unassigns it (the model itself stays; in the probe ComboCurve unassigned whichever model
+  the scenario held, also when `model_id` named another general-options model). General options are assigned per scenario, with no wells and no
   qualifier, so they are in neither the econ-model assignment grid nor `get_scenario_qualifiers`, and the
   per-well assignment methods do not fit them. The read looks at every general-options model of the project (the
   assignment read takes no scenario filter); the write replaces the scenario's previous model with no warning
@@ -59,6 +144,49 @@ in ComboCurve's C# SDK docs (read 2026-12-08).
 
 ### Fixed
 
+- **`get_econ_run_monthly_export` returns the rows of every page.** Each page is one `{results, ...}` object,
+  and the method returned only the first page's `results`, so an export longer than one page would lose the rest
+  without an error. This is read from the code; no multi-page export was observed.
+- `post_econ_run_monthly_export` raises `RuntimeError` when a success answer carries no id (the export may have
+  been created); it returned None.
+- **`get_users_roles` failed on every call**: it sent `take=200`, and the route answers anything above 25 with
+  400 (dev, 2026-12-14). It now reads pages of 25.
+- **A split write whose later request fails raises `PartialWriteError`**, which is also the exception that was
+  raised (`requests.HTTPError`, `ReadTimeout`, ...), so existing `except` clauses still catch it. It carries the
+  earlier responses, their envelopes, `records_applied` (resume at `data[records_applied:]`) and
+  `failed_request_may_have_applied` (False for a 4xx, a request never sent, and an error of the auth-header fetch,
+  which comes before the send); the earlier envelopes used to be lost with the error. A request's records count
+  in `records_applied` once its first page answered.
+- Batched writes: a 2xx chunk whose body is not a 207 envelope is a whole-chunk failure with
+  `may_have_applied=True` (it read as a clean, empty success); a 5xx on a write reports `may_have_applied=True`
+  (a 500 is not known to be atomic); `BatchChunk.is_chunk_failure` is True for an HTTP error with an empty body;
+  whole-chunk placeholder results no longer share one nested `errors` list.
+- Batched writes no longer lose every chunk's result when one chunk raises an exception other than a `requests`
+  error (a refused token, an unexpected error): each becomes a whole-chunk failure, reported as not applied when
+  the auth-header fetch failed before the send.
+- Batched writes: a 2xx chunk whose `results` list differs in length from the chunk's records (3 results for 25
+  records) is a whole-chunk failure with `may_have_applied=True`; it was read as a success whose `results` no
+  longer lined up with `data`.
+- v1-shaped `post_type_curves` / `put_type_curves`: a 5xx on a create or patch stage reports `mayHaveApplied: True`
+  (it read False), a connection failure before the send reports False, and a split stage whose later request
+  fails keeps the results of the earlier requests (they were all marked failed), counted within that stage's own
+  records also when one call creates and patches; the records never sent report `mayHaveApplied: False` with a
+  "not sent" message. Any error, not only a `requests` error, is caught per stage (a refused token or any other
+  error on a stage's first request reports `mayHaveApplied: True`, or False when the auth-header fetch failed
+  before the send), so a failed patch stage keeps the create stage's results. From the first answer that is not a
+  readable envelope on, every record reports `mayHaveApplied: True`; it used to raise and lose the earlier
+  answers. An envelope whose `results` list differs in length from its request's records marks every record of
+  that request failed with `code` 0 and `mayHaveApplied: True` ("could not be paired"); it was paired by position
+  and its missing records reported as `MissingResult`.
+- Batched writes: a `results` element that is not an object becomes a failed placeholder in its place
+  (`mayHaveApplied: True`, "the server's result for this record was unreadable"), so later results stay aligned
+  with `data`; `success_count` / `failed_count` are counted from the per-record results, and `failed_count` is
+  raised to the envelope's `failedCount` when that int is larger. No placeholder built from a 2xx answer carries
+  a 2xx `code` (it carried the chunk's 200 or 207, which reads as a success): it has `code` 0.
+  `BatchChunk.may_have_applied` is True when any record result has `mayHaveApplied: True`
+  (`is_chunk_failure` is unchanged).
+- `get_root_forecast_daily_volumes` / `get_root_forecast_monthly_volumes` read one forecast at a time (`project`
+  with `well`) strip the well ids before de-duplicating them, so `' w1'` and `'w1'` are read once.
 - **`post_directional_surveys_batch` splits a `data` of more than 250 records into requests of 250.** The route
   refuses 251 records with a whole-request 400 `RecordCountError`, so a longer list used to fail entirely; it now
   returns one 207 envelope per request.
@@ -89,12 +217,21 @@ in ComboCurve's C# SDK docs (read 2026-12-08).
 
 ### Deprecated
 
+- `_get_items_iterator` warns with `DeprecationWarning` on its first read (it stays lazy); removed in a 3.x
+  release, not before 2027-01-31. Use `iter_pages`, which yields the same pages.
 - `post_export` (v1 `POST /v1/exports`) warns with `DeprecationWarning`: ComboCurve stops the v1 exports on
   2027-01-04. Use `post_export_econ_monthly`, `post_export_econ_one_liners`, `post_export_forecast_parameters`
   or `post_export_forecast_volumes`.
 
 ### Documentation
 
+- `post_general_options_models` documents that the model probed read back with 15 discount rows and the write
+  refused it until it held 16.
+- The batched writes document their `ValueError` for an empty `data` and `BatchProgressCallbackError`; the
+  assignment PUT and POST methods say they do not split `data` and that their 207 answers each record on its own
+  (they said one call was all or nothing); the assignment deletes list their `model` / `qualifierName` refusals.
+- Docstrings state the scope of their evidence (the export job reads, the forecast-output `slope`, the
+  general-options unassign, the company embedded-lookup-table delete, the root volume counts).
 - Scenario qualifier names are at most 16 characters since 48.1 (a longer one is a per-record 400 in the
   207 envelope); the live tests' fixture qualifiers now use a 14-character name.
 - 48.1 behavior changes noted on the affected methods: deleting project wells sends a promoted well back to
@@ -102,6 +239,10 @@ in ComboCurve's C# SDK docs (read 2026-12-08).
   writes refuse facilities and proposed wells; type-curve normalization writes clear per-well multipliers
   and fit reads return only the `fitType` curve (no 1900-01-01 `swDate`); failed or expired exports read
   `failed` at once; monthly econ results of a run without output answer 409.
+- Example responses regenerated from the Postman collection of 2026-12-14: formations carry `basin` (and
+  `aboveBasin` / `belowBasin` on their neighbors), type curves carry `tags` and `repDataRequirement`. The
+  collection's 25 new operations (23 facility and facility-network routes, the 2 v2 type-curve
+  normalization-preset routes) are not wrapped; `tests/route_manifest.json` lists them as gaps.
 
 ## [3.3.1] - 2026-11-22
 

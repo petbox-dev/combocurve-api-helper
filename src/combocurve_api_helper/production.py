@@ -32,24 +32,28 @@ def _delete_filters(
     sent to fail. This is also the safe reading: without a well, the date range
     would apply to every well in scope.
 
-    The guard is falsy rather than `is None` so that `well_id=''` -- which would
-    build `?well=` and reach the API as an ObjectId error -- is refused too, and it
+    `well_id` must be a string and not blank (`APIBase._is_blank`: empty or only
+    whitespace) -- `''` would build `?well=` and reach the API as an ObjectId error. It
     checks the type because the 2.1.0 signature took a positional `data: ItemList`.
     An untyped caller left on the old shape passes a non-empty list, which is truthy;
     without the type check that would stringify into the query and issue a real DELETE
     against a destructive endpoint rather than failing at the call site.
+
+    A date that is `None` is left out; a blank date raises `ValueError` rather than being
+    dropped (through 3.3.1 it was dropped), because a dropped date widens the delete to
+    every date of the well. Every value is sent stripped.
     """
-    if not isinstance(well_id, str) or not well_id:
+    if not isinstance(well_id, str) or APIBase._is_blank(well_id):
         raise ValueError('well_id is required for a production delete, and must be a well id string')
 
-    filters: dict[str, str] = {'well': well_id}
-    # Falsy, not `is not None`, so an empty-string date (e.g. an unset config value)
-    # is dropped rather than sent as `?startDate=`, matching the well_id guard above.
-    if start_date:
-        filters['startDate'] = start_date
+    filters: dict[str, str] = {'well': well_id.strip()}
+    start = APIBase._optional_nonblank_date(start_date, 'start_date')
+    if start is not None:
+        filters['startDate'] = start
 
-    if end_date:
-        filters['endDate'] = end_date
+    end = APIBase._optional_nonblank_date(end_date, 'end_date')
+    if end is not None:
+        filters['endDate'] = end
 
     return filters
 
@@ -294,7 +298,7 @@ class Production(APIBase):
         string is rejected by the API (400, not a valid ObjectId).
 
         Note: this endpoint was seen to return zero rows for every filter on a project whose
-        wells were all company-scoped (2026-09-07) -- the production lives on the company endpoint
+        wells were all company-scoped -- the production lives on the company endpoint
         (`get_company_monthly_productions`), not the project one. If a project returns
         nothing here, read production from the company endpoint instead of looping per well.
 
@@ -359,9 +363,16 @@ class Production(APIBase):
         corresponds to ``data[i]`` and per-record failures are preserved. `on_progress`
         is called once per completed chunk from the calling thread.
 
-        A failed chunk with `may_have_applied=True` (a gateway status, or a connection
-        lost after the chunk was sent) is counted in `failed_count`, but the server may
-        have applied it: check the server before sending it again.
+        A failed chunk with `may_have_applied=True` (a 5xx status, a success with no 207
+        envelope or with a `results` list whose length differs from the chunk's records, or a
+        connection lost or other error after the chunk was sent) is counted
+        in `failed_count`, but the server may have applied it: check the server before
+        sending it again.
+
+        An empty `data`, or a `chunksize` or `max_workers` below 1, raises `ValueError` before any
+        request. An `on_progress` that raises does not stop the write: every chunk is still sent, and
+        `BatchProgressCallbackError` (its `result` holds the whole `BatchWriteResult`, its `__cause__` the
+        callback's first exception) is raised after the last chunk.
         """
         url = self.get_project_monthly_productions_url(project_id)
         return self._request_batched(
@@ -412,7 +423,7 @@ class Production(APIBase):
         string is rejected by the API (400, not a valid ObjectId).
 
         Note: this endpoint was seen to return zero rows for every filter on a project whose
-        wells were all company-scoped (2026-09-07) -- the production lives on the company endpoint
+        wells were all company-scoped -- the production lives on the company endpoint
         (`get_company_daily_productions`), not the project one. If a project returns nothing
         here, read production from the company endpoint instead of looping per well.
 

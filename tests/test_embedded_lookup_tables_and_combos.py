@@ -344,7 +344,7 @@ def test_delete_scenario_combo_refuses_an_empty_one_shot_iterable(monkeypatch: M
 def test_put_lookup_table_assignments_refuses_an_empty_list(monkeypatch: MonkeyPatch) -> None:
     recorder = install_recording_transport(monkeypatch, FakeResponse(207, WRITE_RESPONSE))
 
-    with pytest.raises(ValueError, match='data must hold at least one assignment record'):
+    with pytest.raises(ValueError, match='data must hold at least one record'):
         make_offline_api().put_scenario_lookup_table_assignments(PROJECT_ID, SCENARIO_ID, [])
 
     assert recorder.calls == []
@@ -395,7 +395,7 @@ def test_embedded_lookup_table_writes_refuse_an_empty_list(
 ) -> None:
     recorder = install_recording_transport(monkeypatch)
 
-    with pytest.raises(ValueError, match='at least one embedded lookup table'):
+    with pytest.raises(ValueError, match='at least one record'):
         call(make_offline_api())
 
     assert recorder.calls == []

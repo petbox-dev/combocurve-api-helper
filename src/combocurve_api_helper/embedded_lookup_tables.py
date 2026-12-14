@@ -8,7 +8,7 @@ GET_LIMIT = 200  # the maximum of `take` on both embedded-lookup-table routes (v
 WRITE_LIMIT = 50  # records per POST/PUT (C# SDK docs, read 2026-12-08)
 
 
-# Provenance: verified live 2026-11-13 (the closing note of the docstring paragraph on rows and rules).
+# Provenance: the rows, rules and defaulted row options described in the class docstring were verified live 2026-11-13.
 class EmbeddedLookupTables(APIBase):
     """
     Embedded lookup tables: the lookup tables that an econ model (capex, expenses, stream
@@ -225,7 +225,6 @@ class EmbeddedLookupTables(APIBase):
             "successCount": 123
         }
         """
-        self._require_records(data, 'embedded lookup table')
         url = self.get_embedded_lookup_tables_url(project_id)
         return cast('list[WriteResponse]', self._post_items(url, data, WRITE_LIMIT))
 
@@ -282,7 +281,6 @@ class EmbeddedLookupTables(APIBase):
             "successCount": 123
         }
         """
-        self._require_records(data, 'embedded lookup table')
         url = self.get_embedded_lookup_tables_url(project_id)
         return cast('list[WriteResponse]', self._put_items(url, data, WRITE_LIMIT))
 
@@ -424,7 +422,6 @@ class EmbeddedLookupTables(APIBase):
             "successCount": 123
         }
         """
-        self._require_records(data, 'embedded lookup table')
         url = self.get_company_embedded_lookup_tables_url()
         return cast('list[WriteResponse]', self._post_items(url, data, WRITE_LIMIT))
 
@@ -481,16 +478,19 @@ class EmbeddedLookupTables(APIBase):
             "successCount": 123
         }
         """
-        self._require_records(data, 'embedded lookup table')
         url = self.get_company_embedded_lookup_tables_url()
         return cast('list[WriteResponse]', self._put_items(url, data, WRITE_LIMIT))
 
-    # Provenance: as for `delete_embedded_lookup_table_by_id`; the company scope was not probed.
+    # Provenance: the delete itself ran at company scope on dev in tests/test_embedded_lookup_tables_live.py (passed
+    # 2026-11-13): a throwaway table was deleted by id with `X-Delete-Count: 1` and was gone on the next read. The
+    # unlinking from econ models was not probed at company scope; at project scope it cannot be observed through the
+    # API (see `delete_embedded_lookup_table_by_id`).
     def delete_company_embedded_lookup_table_by_id(self, embedded_lookup_table_id: str) -> CaseInsensitiveDict[str]:
         """
         Deletes a specific company embedded lookup table from its id. Per the API documentation,
-        ComboCurve also removes the links to it from the econ models; the API shows no such link, so
-        this cannot be checked through it.
+        ComboCurve also removes the links to it from the econ models. The delete was probed at company scope
+        (it answered `X-Delete-Count: 1` and the table was gone); the unlinking from econ models was not: the
+        API shows no such link.
 
         https://docs.api.combocurve.com/api/delete-company-embedded-lookup-table-by-id
 

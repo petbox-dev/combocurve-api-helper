@@ -7,9 +7,13 @@ imports `base` at runtime (it imports this module).
 
 from __future__ import annotations
 
+import http.cookiejar
 import math
+import os
 import re
+import threading
 import time
+import weakref
 from collections.abc import Mapping
 from typing import Any, Callable, Union
 from urllib.parse import urlsplit, urlunsplit
@@ -66,6 +70,94 @@ _REQUEST_TIMEOUT_SECONDS = (30.0, 300.0)
 _MAX_CONNECTION_RETRIES = 2
 _CONNECTION_BACKOFF_SECONDS = 2.0  # sleep before a connection retry = _CONNECTION_BACKOFF_SECONDS * 2**failure
 _READ_ONLY_METHODS = frozenset({'get', 'head'})
+
+
+# Connection reuse: every request goes through `_http_request`, which sends on a `requests.Session` kept per
+# thread. `requests.request` opened a new session, so a new TCP and TLS connection, for every call.
+#   * Per thread, not per client: `requests` does not document a `Session` as thread-safe, and the
+#     batched-write workers (`APIBase._request_batched`) and callers' own thread pools send from several
+#     threads at once on one client. A thread-local session is never shared between threads, needs no lock,
+#     and keeps the client free of it: a pickled `ComboCurveAPI` (which keeps its token in another process)
+#     holds no session to pickle.
+#   * A process started by `fork` inherits the parent's thread-local session with its open sockets; two
+#     processes on one socket corrupt each other's responses, so a session is used only in the process that
+#     made it (`os.getpid`).
+#   * No cookies: the session refuses every `Set-Cookie`, as the per-call sessions of `requests.request`
+#     dropped them, so no request carries state from an earlier response.
+#   * A finished thread's session is closed when its `Thread` object is collected (`weakref.finalize`). The
+#     thread keeps one live finalizer: replacing its session detaches the old session's (`_new_thread_session`).
+#   * A write on a session idle longer than `_WRITE_IDLE_SECONDS` goes on a new session, so on new connections.
+#     The trade-off: a pooled connection that the server or a proxy dropped while it sat idle fails only when
+#     it is used, and a write that fails that way cannot be sent again safely (`_safe_to_send_again`: nothing
+#     shows whether it reached the server), so the caller gets a "may have applied" error for a write the
+#     server never saw. A new connection costs one TCP and TLS handshake per write after an idle spell. A read
+#     keeps the pooled connection whatever its idle time: a GET that fails on a dropped connection is sent
+#     again. The last-used time is per thread, like the session (`_thread_sessions.last_used`, from
+#     `_session_clock`, which tests replace).
+# Test doubles replace `_http_request` (tests/http_fakes.py, tests/route_manifest.py `Recorder`).
+_thread_sessions = threading.local()
+_WRITE_IDLE_SECONDS = 30.0
+_session_clock: Callable[[], float] = time.monotonic
+
+
+def _thread_session() -> requests.Session:
+    """The calling thread's session, made on first use in this thread and process."""
+    session: requests.Session | None = getattr(_thread_sessions, 'session', None)
+    if session is None or getattr(_thread_sessions, 'pid', None) != os.getpid():
+        session = _new_thread_session()
+    return session
+
+
+def _new_thread_session() -> requests.Session:
+    """Make the calling thread's session (no cookies, closed with its thread) and keep it as the thread's own.
+
+    The finalizer that closes the session with its thread is kept on the thread-local (`finalizer`); the one of
+    the session this replaces is detached first. Without that, each replacement (`_session_for` after an idle
+    write) left a live finalizer holding a closed session until the thread ended."""
+    previous_finalizer: weakref.finalize[Any, Any] | None = getattr(_thread_sessions, 'finalizer', None)
+    if previous_finalizer is not None:
+        previous_finalizer.detach()
+    session = requests.Session()
+    session.cookies.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
+    _thread_sessions.finalizer = weakref.finalize(threading.current_thread(), session.close)
+    _thread_sessions.session = session
+    _thread_sessions.pid = os.getpid()
+    _thread_sessions.last_used = None
+    return session
+
+
+def _session_for(method: str) -> requests.Session:
+    """The calling thread's session for a `method` request: a new one for a write after more than
+    `_WRITE_IDLE_SECONDS` without a request on this thread (the old one is closed, which closes its pooled
+    connections); see the comment above for the trade-off."""
+    session = _thread_session()
+    last_used: float | None = getattr(_thread_sessions, 'last_used', None)
+    if not _is_read_only(method) and last_used is not None and _session_clock() - last_used > _WRITE_IDLE_SECONDS:
+        session.close()
+        session = _new_thread_session()
+    return session
+
+
+def _http_request(
+    method: str,
+    url: str,
+    *,
+    headers: Mapping[str, str] | None = None,
+    params: QueryParams | None = None,
+    json: Any = None,
+    data: bytes | None = None,
+    timeout: tuple[float, float],
+) -> Response:
+    """Send one HTTP request on the calling thread's session (`_session_for`, which gives a write after an idle
+    spell new connections). The one place the transport hands an API request to `requests`. The thread's
+    last-used time is recorded when the request ends, whether it answered or raised."""
+    session = _session_for(method)
+    try:
+        return session.request(
+            method, url, headers=dict(headers or {}), params=params, json=json, data=data, timeout=timeout
+        )
+    finally:
+        _thread_sessions.last_used = _session_clock()
 
 
 def _request_was_never_sent(error: requests.RequestException) -> bool:
@@ -147,7 +239,7 @@ def _send_request(
         # The token fetch is inside the retried call: its connection failure is retried like this
         # request's (see auth.py). It runs first, so its time counts against the deadline.
         headers = dict(auth_headers())
-        return requests.request(
+        return _http_request(
             method,
             url,
             headers=headers,
@@ -169,7 +261,7 @@ def _send_to_external_url(method: str, url: str, headers: Mapping[str, str], con
     call_deadline = time.monotonic() + _CALL_DEADLINE_SECONDS
 
     def send_once() -> Response:
-        return requests.request(method, url, headers=dict(headers), data=content, timeout=_send_timeout(call_deadline))
+        return _http_request(method, url, headers=dict(headers), data=content, timeout=_send_timeout(call_deadline))
 
     return _retry_connection_failures(method, send_once, call_deadline)
 
@@ -265,6 +357,13 @@ def _send_with_status_retries(
     raise RuntimeError('unreachable: retry loop always returns')
 
 
+def _status_may_have_applied(status: int, method: str) -> bool:
+    """True when a `method` request answered `status` may still have been applied: any 5xx on a write. A
+    gateway status (502/503/504) can come after the server applied the write, and nothing shows that a
+    ComboCurve 500 is atomic, so neither reads as "safe to send again". A 4xx is a refusal."""
+    return status >= 500 and not _is_read_only(method)
+
+
 def _chunk_failure_after_connection_error(
     chunk_spec: ChunkSpec, method: str, error: requests.RequestException, last_status: int | None
 ) -> BatchChunk:
@@ -277,7 +376,7 @@ def _chunk_failure_after_connection_error(
             chunk_spec,
             http_status=last_status,
             error_message=f'call deadline passed after status {last_status}: {error}',
-            may_have_applied=last_status in _RETRYABLE_GATEWAY_STATUSES and not _is_read_only(method),
+            may_have_applied=_status_may_have_applied(last_status, method),
         )
     never_sent = _request_was_never_sent(error)
     may_have_applied = not _is_read_only(method) and not never_sent
@@ -302,10 +401,12 @@ def _chunk_failure_from_status(chunk_spec: ChunkSpec, method: str, response: Res
         detail: Any = response.json()
     except ValueError:
         detail = response.text
-    error_message = str(detail)
-    may_have_applied = status in _RETRYABLE_GATEWAY_STATUSES and not _is_read_only(method)
+    # An error status with an empty body still names the failure.
+    error_message = str(detail) or f'HTTP {status}'
+    may_have_applied = _status_may_have_applied(status, method)
     if may_have_applied:
-        error_message = f'gateway status {status}: the server may have applied this chunk; {error_message}'
+        kind = 'gateway' if status in _RETRYABLE_GATEWAY_STATUSES else 'server'
+        error_message = f'{kind} status {status}: the server may have applied this chunk; {error_message}'
     return _whole_chunk_failure(
         chunk_spec,
         http_status=status,
@@ -329,21 +430,79 @@ def _send_batch_chunk(
     error (502/503/504) is retried only for a read-only method, which a batch write never is. Any other
     4xx/5xx, and a 429 that survives all retries, is recorded as a whole-chunk failure.
 
-    A write that got a gateway status, or whose connection was lost after it was sent, is recorded as a
-    whole-chunk failure with `may_have_applied=True`: the server may have applied it. A connection
-    failure does not raise out of the batch, so the other chunks' results still reach the caller.
+    A write that got a 5xx status, or whose connection was lost after it was sent, is recorded as a
+    whole-chunk failure with `may_have_applied=True`: the server may have applied it.
+
+    No `Exception` raises out of the chunk, so the other chunks' results still reach the caller: a
+    connection failure, a refused token (`ComboCurveAuthError`) and an unexpected error each become a
+    whole-chunk failure. An error from the auth-header fetch comes before this attempt's send, so it
+    reports `may_have_applied=False` (an earlier attempt can only have been a 429, which the server
+    refused); any other unexpected error on a write reports True. `KeyboardInterrupt` and `SystemExit`
+    are not caught.
 
     The whole chunk has `_CALL_DEADLINE_SECONDS`, counted from this call, across every status and
     connection retry. A pause that would reach the deadline is not taken: the last status is recorded
     as the chunk failure.
     """
+    header_fetch = _HeaderFetch(auth_headers)
+    try:
+        return _send_batch_chunk_with_retries(method, url, header_fetch, chunk_spec, rate_limit)
+    except Exception as error:
+        if header_fetch.failed:
+            return _chunk_failure_before_send(chunk_spec, error)
+        may_have_applied = not _is_read_only(method)
+        outcome = 'the server may have applied this chunk' if may_have_applied else 'a read-only request'
+        return _whole_chunk_failure(
+            chunk_spec,
+            http_status=0,
+            error_message=f'unexpected error ({type(error).__name__}): {outcome}; {error}',
+            may_have_applied=may_have_applied,
+        )
+
+
+class _HeaderFetch:
+    """`auth_headers`, recording whether the last fetch raised: an error there came before the send."""
+
+    def __init__(self, auth_headers: Callable[[], Mapping[str, str]]) -> None:
+        self._auth_headers = auth_headers
+        self.failed = False
+
+    def __call__(self) -> Mapping[str, str]:
+        self.failed = False
+        try:
+            return self._auth_headers()
+        except Exception:
+            self.failed = True
+            raise
+
+
+def _chunk_failure_before_send(chunk_spec: ChunkSpec, error: Exception) -> BatchChunk:
+    """The whole-chunk failure for a chunk whose auth-header fetch raised: this attempt sent nothing."""
+    return _whole_chunk_failure(
+        chunk_spec,
+        http_status=0,
+        error_message=f'auth headers failed ({type(error).__name__}): the chunk was not sent; {error}',
+        may_have_applied=False,
+    )
+
+
+def _send_batch_chunk_with_retries(
+    method: str,
+    url: str,
+    header_fetch: _HeaderFetch,
+    chunk_spec: ChunkSpec,
+    rate_limit: _RateLimitState,
+) -> BatchChunk:
+    """The send and status-retry loop of `_send_batch_chunk`, which documents it and catches what this raises."""
     deadline = time.monotonic() + _CALL_DEADLINE_SECONDS
     last_status: int | None = None
     for attempt in range(_MAX_REQUEST_RETRIES + 1):
         rate_limit.wait_if_limited()
         try:
-            response = _send_request(method, url, auth_headers, json_body=chunk_spec.records, deadline=deadline)
+            response = _send_request(method, url, header_fetch, json_body=chunk_spec.records, deadline=deadline)
         except requests.RequestException as error:
+            if header_fetch.failed:  # the token endpoint failed, not this chunk's request
+                return _chunk_failure_before_send(chunk_spec, error)
             return _chunk_failure_after_connection_error(chunk_spec, method, error, last_status)
         status = response.status_code
         last_status = status

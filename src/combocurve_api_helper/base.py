@@ -1,8 +1,10 @@
+import datetime
+import operator
 import threading
 import time
 import warnings
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,8 +19,16 @@ from requests.structures import CaseInsensitiveDict
 from typing_extensions import Self, TypeAlias, TypedDict
 
 from . import config
-from ._batch import BatchChunk, BatchWriteResult, ChunkSpec, _RateLimitState
+from ._batch import (
+    BatchChunk,
+    BatchProgressCallbackError,
+    BatchWriteResult,
+    ChunkSpec,
+    _RateLimitState,
+    _whole_chunk_failure,
+)
 from ._deprecation import warn_deprecated
+from ._partial_write import PartialWriteError, partial_write_error
 
 # The transport policy and I/O (timeouts, connection and status retries, the call deadline, `Link`
 # pagination, the batch-chunk send loop) live in `_transport`. These names are re-exported because tests
@@ -36,6 +46,7 @@ from ._transport import _RETRYABLE_GATEWAY_STATUSES as _RETRYABLE_GATEWAY_STATUS
 from ._transport import QueryParams as QueryParams
 from ._transport import _CallDeadlinePassed as _CallDeadlinePassed
 from ._transport import _gateway_retry_allowed as _gateway_retry_allowed
+from ._transport import _HeaderFetch, _send_batch_chunk, _send_with_status_retries
 from ._transport import _is_read_only as _is_read_only
 from ._transport import _next_page_url_on_request_origin as _next_page_url_on_request_origin
 from ._transport import _request_was_never_sent as _request_was_never_sent
@@ -43,7 +54,6 @@ from ._transport import _retry_after_seconds as _retry_after_seconds
 from ._transport import _retry_delay_seconds as _retry_delay_seconds
 from ._transport import _retry_fits_before_deadline as _retry_fits_before_deadline
 from ._transport import _safe_to_send_again as _safe_to_send_again
-from ._transport import _send_batch_chunk, _send_with_status_retries
 from ._transport import _send_request as _send_request
 from ._transport import _timeout_within as _timeout_within
 from ._transport import get_next_page_url as get_next_page_url
@@ -93,7 +103,12 @@ RUNNING_JOB_STATUSES = frozenset({'pending', 'running'})
 # The default wait of the shapefile and formations `wait_for_*` methods. Exports wait longer
 # (`exports.EXPORT_WAIT_TIMEOUT_SECONDS`).
 JOB_WAIT_TIMEOUT_SECONDS = 600.0
+# The first pause between polls (the `poll_seconds` default). Each later pause is `JOB_POLL_GROWTH` times the one
+# before, up to `JOB_POLL_MAX_SECONDS` (chosen 2026-12-14): a forecast export of 60-80 s took 30-40 polls at a
+# fixed 2 s, about 11 this way, and a job that runs for minutes is read every 10 s instead of every 2 s.
 JOB_POLL_SECONDS = 2.0
+JOB_POLL_GROWTH = 1.5
+JOB_POLL_MAX_SECONDS = 10.0
 
 # Paging filters that a request split by `_filter_value_batches` cannot honour: each batch request would
 # apply them on its own.
@@ -154,6 +169,19 @@ class Page:
 
     items: ItemList
     next_url: Optional[str]
+
+
+def _error_body(response: Optional[Response]) -> Optional[dict[str, Any]]:
+    """The JSON object of an error response's body, or None when there is no response, the body is not JSON, or
+    its JSON is not an object. The one parse of an error body: `typecurves._error_name` reads its `name`, and
+    `econ_runs` its `name`, `code` and `message`."""
+    if response is None:
+        return None
+    try:
+        payload: object = response.json()
+    except ValueError:
+        return None
+    return payload if isinstance(payload, dict) else None
 
 
 def _drop_params_already_in_url(url: str, params: Optional[QueryParams]) -> Optional[QueryParams]:
@@ -265,9 +293,11 @@ class APIBase:
         *,
         params: Optional[QueryParams] = None,
         json_body: Any = None,
+        auth_headers: Optional[Callable[[], Mapping[str, str]]] = None,
     ) -> Response:
         """Issue a single HTTP request, refreshing auth headers each attempt and
-        retrying transient failures.
+        retrying transient failures. `auth_headers` replaces `self._auth_headers` as the header source (a
+        `_transport._HeaderFetch` around it, so the caller can tell a header-fetch failure from a send failure).
 
         Retries HTTP 429 (waiting `Retry-After` or the default quota pause) and, for a
         GET or HEAD, transient gateway errors 502/503/504 (exponential backoff), for up to
@@ -286,7 +316,9 @@ class APIBase:
         NOT be covered by this.
         """
         params = _drop_params_already_in_url(url, params)
-        return _send_with_status_retries(method, url, self._auth_headers, params=params, json_body=json_body)
+        return _send_with_status_retries(
+            method, url, auth_headers or self._auth_headers, params=params, json_body=json_body
+        )
 
     def _request_items_pages(self, method: str, url: str, params: Optional[QueryParams] = None) -> Iterator[Response]:
         """
@@ -331,29 +363,47 @@ class APIBase:
         data: ItemList,
         chunksize: Optional[int] = None,
         params: Optional[QueryParams] = None,
+        *,
+        header_fetch: Optional[_HeaderFetch] = None,
     ) -> Iterator[Response]:
         """
-        Generic method for dispatching POST/PATCH/PUT requests for the given
+        Generic method for dispatching POST/PATCH/PUT/DELETE requests for the given
         `url` yielding response of each page. Every DELETE helper sends through here, so a delete url built
         from a blank id is refused here (`_refuse_delete_of_a_blank_id`), before the first request.
 
-        An empty `data` with a `chunksize` raises `ValueError` before any request. A `data` longer than
-        `chunksize` goes as several requests in order, one response each; if a later request fails, the earlier
-        ones stay applied and their responses are lost with the raised error, so a caller that must know what was
-        applied reads it back.
+        Refused with `ValueError` before any request: an empty `data`, except on a DELETE with no `chunksize`
+        (a POST, PUT or PATCH with none went out with no body, and a `chunksize` with none sent nothing and
+        returned no envelope, as if the write had happened; a route that takes no body, such as
+        `post_econ_run_monthly_export`, sends through `_send_for_item` instead), and a `chunksize` below 1. A
+        DELETE with an empty `data` and no `chunksize` is one request with no body. A `data` longer than
+        `chunksize` goes as several requests in order, one response each. If a later request fails, the earlier
+        ones stay applied, and the error raised is a `PartialWriteError` of the type that was raised (an
+        `HTTPError` stays an `HTTPError`): it carries the earlier responses and envelopes, `records_applied`
+        (resume at `data[records_applied:]`) and whether the failed request may have been applied. A request's
+        records count in `records_applied` once its first page answered with a success status; a request whose
+        later `Link` page fails is still counted. A failure before any response was received raises the plain
+        error; a caller that must tell an auth-header failure from a send failure there passes its own
+        `header_fetch` (a `_transport._HeaderFetch` around `self._auth_headers`) and reads its `failed`.
         """
-        if method.lower() == 'delete':
+        is_delete = method.lower() == 'delete'
+        if is_delete:
             self._refuse_delete_of_a_blank_id(url)
-        if chunksize is not None and not data:
-            # A cap with no records would send nothing and return no envelope, as if the write had happened.
-            raise ValueError('data must hold at least one record')
+        if chunksize is not None and chunksize < 1:
+            raise ValueError(f'chunksize must be at least 1, not {chunksize}')
+        if not data and (not is_delete or chunksize is not None):
+            raise ValueError(f'data must hold at least one record: a {method.upper()} of none writes nothing')
+        if not data:
+            # A DELETE whose filters are all in the url: one request with no body.
+            yield from self._request_items_pages(method, url, params=params)
+            return
         if chunksize is None:
             chunksize = len(data)
 
-        if chunksize == 0:
-            yield from self._request_items_pages(method, url, params=params)
-            return
-
+        # What the requests so far applied, for the `PartialWriteError` of a later failure.
+        responses_received: list[Response] = []
+        records_applied = 0
+        if header_fetch is None:
+            header_fetch = _HeaderFetch(self._auth_headers)
         for chunk in chunked(data, chunksize):
             # Page-following rebinds a LOCAL copy: `url` itself must survive the chunk
             # loop unchanged, or chunk N+1 posts to chunk N's next-page url -- which
@@ -363,13 +413,32 @@ class APIBase:
             # prevented here rather than caught downstream.
             chunk_url = url
             params_ = params
+            chunk_counted = False
             while True:
-                response = self._request_with_retry(method, chunk_url, params=params_, json_body=chunk)
                 try:
-                    response.raise_for_status()
-                except Exception as e:
-                    print(f'\nException occured during request:\nURL: {chunk_url}\n')
-                    raise e
+                    response = self._request_with_retry(
+                        method, chunk_url, params=params_, json_body=chunk, auth_headers=header_fetch
+                    )
+                    try:
+                        response.raise_for_status()
+                    except Exception as e:
+                        print(f'\nException occured during request:\nURL: {chunk_url}\n')
+                        raise e
+                except Exception as error:
+                    if not responses_received:
+                        raise
+                    raise self._partial_write_error(
+                        error,
+                        method,
+                        responses_received,
+                        records_applied,
+                        len(data),
+                        failed_before_send=header_fetch.failed,
+                    ) from error
+                if not chunk_counted:
+                    records_applied += len(chunk)
+                    chunk_counted = True
+                responses_received.append(response)
 
                 yield response
 
@@ -381,6 +450,46 @@ class APIBase:
                     chunk_url = next_page_url
 
                 params_ = None
+
+    def _partial_write_error(
+        self,
+        error: Exception,
+        method: str,
+        responses_received: list[Response],
+        records_applied: int,
+        records_total: int,
+        *,
+        failed_before_send: bool = False,
+    ) -> PartialWriteError:
+        """`error`, raised by a later request of a split write, as a `PartialWriteError` that carries what the
+        earlier requests got back. The failed request may have been applied after a 5xx on a write, a write
+        whose connection failed after it was sent, or any other error on a write (conservative: when it came is
+        not known); not after a 4xx, a request that was never sent, an error of the auth-header fetch
+        (`failed_before_send`: the fetch comes before the send, and an earlier attempt of the request can only
+        have been a refused 429, as in the batched path), or on a read-only method."""
+        if _is_read_only(method) or failed_before_send:
+            may_have_applied = False
+        elif isinstance(error, requests.HTTPError):
+            status = error.response.status_code if error.response is not None else 0
+            may_have_applied = status >= 500
+        elif isinstance(error, requests.RequestException):
+            may_have_applied = not _request_was_never_sent(error)
+        else:
+            may_have_applied = True
+        envelopes: ItemList = []
+        for response in responses_received:
+            try:
+                envelopes.extend(self._extract_json(response))
+            except (ValueError, TypeError):
+                continue  # a body that is not JSON; the raw response is in `responses`
+        return partial_write_error(
+            error,
+            responses=list(responses_received),
+            envelopes=envelopes,
+            records_applied=records_applied,
+            records_total=records_total,
+            failed_request_may_have_applied=may_have_applied,
+        )
 
     def _send_one_chunk(
         self,
@@ -408,9 +517,9 @@ class APIBase:
         max_workers: int = 10,
         on_progress: Optional[Callable[[BatchChunk], None]] = None,
     ) -> BatchWriteResult:
-        """Send `data` to `url` in parallel chunks, returning the stitched 207 envelope. A `chunksize` or
-        `max_workers` below 1 is refused with `ValueError` before any request (`chunksize=0` sent nothing and
-        reported a clean write).
+        """Send `data` to `url` in parallel chunks, returning the stitched 207 envelope. An empty `data`, or a
+        `chunksize` or `max_workers` below 1, is refused with `ValueError` before any request (each sent nothing
+        and reported a clean write).
 
         Each chunk is one `method` request of up to `chunksize` records, sent
         across a `max_workers` thread pool with coordinated 429 backoff. Unlike
@@ -418,14 +527,22 @@ class APIBase:
         per-record success/failure: ``BatchWriteResult.results[i]`` corresponds to
         ``data[i]`` (results are stitched back into input order across chunks).
         ``on_progress``, if given, is invoked once per completed chunk from the
-        calling thread.
+        calling thread. If it raises, every chunk is still sent and reported to it, and
+        `BatchProgressCallbackError` is raised at the end with the whole `result` (the first
+        callback exception is its `__cause__`): the records were written either way.
 
         Auth headers are fetched per request through `_auth_headers`, whose lock keeps
         the workers from refreshing the token concurrently. A chunk that failed with
-        `may_have_applied=True` must not be sent again before checking the server.
+        `may_have_applied=True` must not be sent again before checking the server. No
+        `Exception` in a worker loses the batch: `_transport._send_batch_chunk` turns each
+        into a whole-chunk failure, and an exception that still leaves a worker is recorded
+        here as one with `may_have_applied=True` for a write. `KeyboardInterrupt` and
+        `SystemExit` propagate.
         """
         if chunksize < 1 or max_workers < 1:
             raise ValueError(f'chunksize and max_workers must each be at least 1, not {chunksize} and {max_workers}')
+        if not data:
+            raise ValueError(f'data must hold at least one record: a batched {method.upper()} of none writes nothing')
         chunk_specs: list[ChunkSpec] = []
         offset = 0
         for index, chunk in enumerate(chunked(data, chunksize)):
@@ -435,16 +552,31 @@ class APIBase:
 
         rate_limit = _RateLimitState(pause_seconds=_RATE_LIMIT_DEFAULT_PAUSE_SECONDS)
         completed: list[BatchChunk] = []
+        callback_error: Optional[Exception] = None
 
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = [
-                executor.submit(self._send_one_chunk, method, url, chunk_spec, rate_limit) for chunk_spec in chunk_specs
-            ]
-            for future in as_completed(futures):
-                chunk_result = future.result()
+            spec_of_future = {
+                executor.submit(self._send_one_chunk, method, url, chunk_spec, rate_limit): chunk_spec
+                for chunk_spec in chunk_specs
+            }
+            for future in as_completed(spec_of_future):
+                try:
+                    chunk_result = future.result()
+                except Exception as error:
+                    # `_send_batch_chunk` catches every `Exception`; this is the second line, for one raised
+                    # outside it. When it came is unknown, so a write may have been applied.
+                    chunk_result = _whole_chunk_failure(
+                        spec_of_future[future],
+                        http_status=0,
+                        error_message=f'worker raised ({type(error).__name__}): {error}',
+                        may_have_applied=not _is_read_only(method),
+                    )
                 completed.append(chunk_result)
                 if on_progress is not None:
-                    on_progress(chunk_result)
+                    try:
+                        on_progress(chunk_result)
+                    except Exception as error:
+                        callback_error = callback_error or error
 
         completed.sort(key=lambda c: c.index)
 
@@ -458,13 +590,16 @@ class APIBase:
             success_count += chunk_result.success_count
             failed_count += chunk_result.failed_count
 
-        return BatchWriteResult(
+        result = BatchWriteResult(
             success_count=success_count,
             failed_count=failed_count,
             results=results,
             general_errors=general_errors,
             chunks=completed,
         )
+        if callback_error is not None:
+            raise BatchProgressCallbackError(result) from callback_error
+        return result
 
     # Provenance: verified live 2026-09-29: `take` does not change the `X-Query-Count` total, and a filter that matches
     # nothing gives 0.
@@ -493,41 +628,71 @@ class APIBase:
 
         For the routes whose body and answer are one object, not the list that `_post_items` and the
         other list helpers chunk and page: one `_request_with_retry` call, `raise_for_status`, then the
-        first object of `_extract_json`. No next page is followed. A success with an empty body (or an empty
-        list) returns `{}`: the request went through, so raising afterwards would report a write that was
-        applied as failed.
+        object of the body. No next page is followed. What a success body gives:
+
+        - a JSON object: that object;
+        - a JSON list: its first element when that is an object, else `{}` (an empty list included);
+        - any other JSON value (a number, a string, a boolean, null): `{}`;
+        - an empty body (empty or only whitespace, a 204 included): `{}` on a write, `ValueError` on a GET or HEAD;
+        - a body that is not JSON: `{}` on a write (POST, PUT, PATCH, DELETE), `ValueError` on a GET or HEAD.
+
+        A write that answered with a success status went through, so raising afterwards would report a write that
+        was applied as failed; a read has applied nothing, so a body that holds no object (empty or unreadable) is
+        an error, not an empty object.
         """
         if method.lower() == 'delete':
             self._refuse_delete_of_a_blank_id(url)
         response = self._request_with_retry(method, url, json_body=body)
         response.raise_for_status()
         if not response.text.strip():
+            if _is_read_only(method):
+                raise ValueError(
+                    f'{method.upper()} {url} answered {response.status_code} with an empty body; '
+                    'a read must return an object'
+                )
             return {}
-        items = self._extract_json(response)
-        return items[0] if items else {}
+        try:
+            decoded: Any = response.json()
+        except ValueError:
+            if _is_read_only(method):
+                raise
+            return {}
+        if isinstance(decoded, dict):
+            return decoded
+        if isinstance(decoded, list) and decoded and isinstance(decoded[0], dict):
+            first: Item = decoded[0]
+            return first
+        return {}
 
     @staticmethod
     def _wait_for_job(
         read_job: Callable[[], Item], timeout_seconds: float, poll_seconds: float, description: str
     ) -> Item:
-        """Call `read_job` every `poll_seconds` until the job's `status` is not in `RUNNING_JOB_STATUSES`
-        (`pending`, `running`), and return the last job read; the caller checks its `status`. Raises
-        `TimeoutError` when the next poll would come after `timeout_seconds` (counted with
-        `time.monotonic` from this call); `description` names the job in that message
-        (`'shapefile job <id>'`). A job read with no `status` (absent or null) raises `ValueError`
-        naming `description` and the keys it has: a missing status is not a finished job. Sleeps with
-        `time.sleep`, which tests patch.
+        """Call `read_job` until the job's `status` is not in `RUNNING_JOB_STATUSES` (`pending`, `running`),
+        and return the last job read; the caller checks its `status`.
+
+        The first pause is `poll_seconds`; each next one is `JOB_POLL_GROWTH` times longer, up to
+        `JOB_POLL_MAX_SECONDS` (or `poll_seconds`, when that is longer). A pause that would end after
+        `timeout_seconds` (counted with `time.monotonic` from this call) is cut to end at it, so the last
+        poll comes at the timeout; when no time is left after a poll, `TimeoutError` is raised, with
+        `description` naming the job (`'shapefile job <id>'`). A job read with no `status` (absent or null)
+        raises `ValueError` naming `description` and the keys it has: a missing status is not a finished
+        job. Sleeps with `time.sleep`, which tests patch.
         """
         deadline = time.monotonic() + timeout_seconds
+        longest_pause = max(JOB_POLL_MAX_SECONDS, poll_seconds)
+        pause_seconds = poll_seconds
         while True:
             job = read_job()
             if job.get('status') is None:
                 raise ValueError(f'{description} was read with no status; its keys are {sorted(job)}')
             if job.get('status') not in RUNNING_JOB_STATUSES:
                 return job
-            if time.monotonic() + poll_seconds > deadline:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 raise TimeoutError(f'{description} is still {job.get("status")!r} after {timeout_seconds} seconds')
-            time.sleep(poll_seconds)
+            time.sleep(min(pause_seconds, remaining))
+            pause_seconds = min(pause_seconds * JOB_POLL_GROWTH, longest_pause)
 
     def _get_responses_iterator(self, url: str, params: Optional[QueryParams] = None) -> Iterator[Response]:
         """
@@ -545,12 +710,16 @@ class APIBase:
 
     def _get_items_iterator(self, url: str, params: Optional[QueryParams] = None) -> Iterator[ItemList]:
         """
-        Generic method for dispatching GET requests for the given `url`
-        strictly returning a generator of JSON of type: list of objects
+        Deprecated; removed in a 3.x release, not before 2027-01-31. Use `iter_pages`.
 
-        The same generator as the public `iter_pages`, which holds the code and the documentation.
-        Downstream code calls this name, so it stays without a deprecation warning.
+        The same generator as the public `iter_pages`, which holds the code and the documentation. The
+        `DeprecationWarning` comes on the first read, not at the call: the generator stays lazy, and a
+        generator that is never read neither warns nor sends a request.
         """
+        warn_deprecated(
+            '_get_items_iterator is deprecated and is removed in a 3.x release, not before 2027-01-31; '
+            'use iter_pages, which yields the same pages.'
+        )
         yield from self.iter_pages(url, params)
 
     def iter_pages(self, url: str, params: Optional[QueryParams] = None) -> Iterator[ItemList]:
@@ -567,10 +736,11 @@ class APIBase:
         `params`. A `take` above the route's maximum is answered with 400. Maximums to use (the
         module `GET_LIMIT*` constants): 200 for most list routes (projects, scenarios, forecasts,
         econ runs, econ models, embedded lookup tables, formations, shapefiles); wells 1,000;
-        forecast outputs for ARIES 1,000; type-curve list 2,500 (type-curve volumes 2,500, type-curve
-        wells 1,000); scenario model assignments and well incrementals 500; econ-run monthly
-        exports 100; directional surveys 100; production 20,000. Read the constant in the module
-        that builds the route; this list can go stale.
+        forecast wells 1,000; forecast outputs for ARIES 1,000; type-curve list 2,500 (type-curve
+        volumes 2,500, type-curve wells 1,000); scenario model assignments and well incrementals 500;
+        production-taxes models 5,000; econ-run monthly exports 2,000; monthly econ results 1,000;
+        users and roles 25; directional surveys 100; production 20,000. Read the constant in the
+        module that builds the route; this list can go stale.
 
         The generator is lazy: no request is sent until the first page is read, and a caller that
         stops reading stops the requests, so a request is sent only for the pages consumed.
@@ -751,7 +921,7 @@ class APIBase:
         unfiltered delete if the server reads it as the collection route; `requests` collapses `.` and `..`
         into the same. No delete route of the API has such a segment."""
         segments = urlsplit(url).path.split('/')[1:]
-        if any(segment.strip() in ('', '.', '..') for segment in segments):
+        if any(APIBase._is_blank(segment) or segment.strip() in ('.', '..') for segment in segments):
             raise ValueError(f'the delete url {url!r} names no id: an id is blank')
 
     def _delete_responses(self, url: str, data: ItemList, chunksize: Optional[int] = None) -> list[Response]:
@@ -792,8 +962,12 @@ class APIBase:
     @staticmethod
     def _require_records(data: ItemList, noun: str) -> None:
         """
-        Refuse empty `data` before any request. An empty list would reach the transport's no-body
-        branch, so the route would receive a request with no records.
+        Refuse empty `data` before any request, with `noun` in the message. A POST, PUT or PATCH through
+        `_request_items_pages_chunks` is refused there already (and `_request_batched` refuses its own); the
+        callers are `_records_from` (an array body given as one record or an iterable, so a one-shot iterable is
+        refused with its `noun`), the assignment DELETE checks (`_assignment_requests._require_assignment_delete`:
+        an empty DELETE body goes with no body), a `_send_for_item` body (`patch_production_comment_types`), and
+        the v1 type-curve writes (`type_curves_v1_compatibility`, which read the type curves before writing).
         """
         if not data:
             raise ValueError(f'data must hold at least one {noun}')
@@ -810,44 +984,236 @@ class APIBase:
         return records
 
     @staticmethod
-    def _require_nonblank_id(value: str, argument: str) -> str:
+    def _econ_model_entry_in_any_form(econ_name: str) -> Optional[config.EconModelEntry]:
+        """The `ECON_MODELS` entry that `econ_name` names in any of its forms (the PascalCase `econModelType`, the
+        camelCase `qualifier` or the kebab `route`), matched without case, or None when no entry has that name.
+        No two entries share a form (`tests/test_econ_model_route_lookup.py`), so the match is unique."""
+        folded = econ_name.casefold()
+        for model in APIBase.ECON_MODELS:
+            forms = (model['econModelType'], model['qualifier'], model['route'] or '')
+            if any(form and form.casefold() == folded for form in forms):
+                return model
+        return None
+
+    @staticmethod
+    def _econ_model_entry(econ_model_type: str) -> config.EconModelEntry:
+        """The `ECON_MODELS` entry that `econ_model_type` names in any form (`_econ_model_entry_in_any_form`:
+        `FluidModel`, `fluidModel` and `fluid-models` all resolve), for a type with a route. A type that is not in
+        `econModels.json`, or has no route (Forecast, Network, PSeries, Schedule), raises `AssertionError` (the
+        type the url builders have always raised; raised explicitly so that `python -O` cannot skip it and build a
+        url with `None` in it). Read the route through `_econ_model_route`."""
+        model = APIBase._econ_model_entry_in_any_form(econ_model_type)
+        if model is None or model['route'] is None:
+            raise AssertionError(f'Invalid econ model type: {econ_model_type}')
+        return model
+
+    # Provenance: the FluidModel `InvalidEconName: fluidmodel` was verified live 2026-07; the kebab `route` resolved
+    # for all 16 assignable types.
+    @staticmethod
+    def _econ_model_route(econ_model_type: str) -> str:
+        """The one econModelType -> url path segment lookup, for the project and company CRUD routes and the
+        assignment route alike. The segment is the KEBAB `route` of `econModels.json` (`fluid-models`), NOT the
+        PascalCase `econModelType` (`FluidModel`): the server tolerates PascalCase for most types by coincidental
+        normalization, but rejects it for FluidModel (`InvalidEconName: fluidmodel`). See the name-form table in
+        CLAUDE.md."""
+        route = APIBase._econ_model_entry(econ_model_type)['route']
+        if route is None:
+            raise AssertionError(f'Invalid econ model type: {econ_model_type}')
+        return route
+
+    @staticmethod
+    def _qualifier_econ_name(econ_name: str, *, require_qualifiers: bool = True) -> str:
+        """The camelCase `qualifier` form of `econModels.json` for `econ_name`, in any form the entry lookup
+        resolves (`_econ_model_entry_in_any_form`: PascalCase, camelCase or kebab, without case), for the `econName`
+        filter of a qualifier read (the camelCase surface of the name-form table in CLAUDE.md).
+
+        A name with no entry raises `ValueError` listing the names that have qualifiers: leaving the filter out
+        would read every qualifier of the scenario. With `require_qualifiers` (the regular scenario route, which was
+        probed), an entry with `hasQualifiers: false` raises `ValueError` too; without it (the inventory-scenario
+        route, never probed), every known type is sent."""
+        model = APIBase._econ_model_entry_in_any_form(econ_name)
+        names = ', '.join(entry['qualifier'] for entry in APIBase.ECON_MODELS if entry['hasQualifiers'])
+        if model is None:
+            raise ValueError(
+                f'econ_name {econ_name!r} is not an econ model name; pass one of {names}, or None to read all'
+            )
+        if require_qualifiers and not model['hasQualifiers']:
+            raise ValueError(f'econ_name {econ_name!r} has no qualifiers; pass one of {names}, or None to read all')
+        return model['qualifier']
+
+    @staticmethod
+    def _is_blank(value: object) -> bool:
+        """The one blank-id rule: True for `None`, for a value that is not equal to itself (a float NaN or pandas
+        `NaT`, the missing cell of a pandas or numpy table; their text `'nan'` / `'NaT'` names nothing, and `NaT`
+        is a `datetime`), for an empty container, and for a value whose text (`str()` of a value that is not a
+        `str`) is empty or only whitespace. Every id, name and filter check calls this, so `' '` is blank
+        everywhere and `0` is not. A blank value is refused, never dropped: a route may read a blank or absent
+        filter as no filter and act on more than the caller meant. The self-inequality test needs no pandas
+        import; a value whose `!=` raises or gives no single truth value (a numpy array) is not blank by it."""
+        if value is None:
+            return True
+        try:
+            if bool(value != value):
+                return True
+        except (TypeError, ValueError):
+            pass
+        if isinstance(value, (list, tuple, set, frozenset, dict)):
+            return not value
+        return not APIBase._as_text(value).strip()
+
+    @staticmethod
+    def _as_text(value: object) -> str:
+        """`value` as the text that goes into the url: a `str` as it is, an integral number (`_as_integer`) as the
+        digits of its `int` (`str(int(value))`, whatever its own `str()` is), any other value as its `str()` (a
+        `datetime.date` as `2024-01-31`), as `_build_params_string` renders it. The callers check the type first:
+        an id is a `str` or an integral number (`_require_id_type`), a name a `str`, a date a `str` or a
+        `datetime.date`."""
+        if isinstance(value, str):
+            return value
+        integer = APIBase._as_integer(value)
+        return str(value) if integer is None else str(integer)
+
+    @staticmethod
+    def _as_integer(value: object) -> Optional[int]:
+        """`value` as an `int` when it is an integral number that is not a `bool`: an `int`, or any type with
+        `__index__` (`numpy.int64`, which is not an `int`); else None. A `bool` is not a number here (`True` would
+        go out as `'True'` or `1`), nor is a `str`, a float or `numpy.bool_` (whose `__index__` raises)."""
+        if isinstance(value, (bool, str)):
+            return None
+        try:
+            return operator.index(value)  # type: ignore[arg-type]
+        except TypeError:
+            return None
+
+    @staticmethod
+    def _is_id_value(value: object) -> bool:
+        """True for a value an id can be: a `str`, or an integral number that is not a `bool` (`_as_integer`:
+        an `int`, `numpy.int64`, any type with `__index__`; `True` would go out as `'True'`). A float, bytes, a
+        list or any other type is not an id: its `str()` (`'1.0'`, `"b'a'"`, `"['a']"`) names no object."""
+        return isinstance(value, str) or APIBase._as_integer(value) is not None
+
+    @staticmethod
+    def _require_id_type(value: object, argument: str) -> None:
+        """Raise `ValueError` naming `argument` when `value` is not a `str` or an integral number
+        (`_is_id_value`)."""
+        if not APIBase._is_id_value(value):
+            raise ValueError(f'{argument} must be an id (a str or an int), not {type(value).__name__} {value!r}')
+
+    @staticmethod
+    def _require_name_type(value: object, argument: str) -> None:
+        """Raise `ValueError` naming `argument` when `value` is not a `str`: a name is text."""
+        if not isinstance(value, str):
+            raise ValueError(f'{argument} must be a name (a str), not {type(value).__name__} {value!r}')
+
+    @staticmethod
+    def _require_nonblank_id(value: object, argument: str) -> str:
         """
-        Return `value` with its surrounding whitespace stripped, or raise `ValueError` when it is blank, so a
-        route never reads a blank id as absent and acts on more than the caller meant. Send the returned
-        value, not the argument: `' a '` goes out as `'a'`, as `_require_id_sequence` does for a list.
+        Return `value` as text with its surrounding whitespace stripped, or raise `ValueError` when it is blank,
+        so a route never reads a blank id as absent and acts on more than the caller meant, or when it is not a
+        `str` or an `int` (`_require_id_type`). Send the returned value, not the argument: `' a '` goes out as
+        `'a'`, as `_require_id_sequence` does for a list. A name is not an id: check it with
+        `_require_nonblank_name`, which keeps it as given.
         """
-        stripped = value.strip()
-        if not stripped:
+        if APIBase._is_blank(value):
             raise ValueError(f'{argument} must name an object; it is blank')
-        return stripped
+        APIBase._require_id_type(value, argument)
+        return APIBase._as_text(value).strip()
+
+    @staticmethod
+    def _require_nonblank_name(value: object, argument: str) -> str:
+        """Return `value` AS GIVEN, or raise `ValueError` when it is blank or not a `str`. For a name (a scenario,
+        type curve, saved combo or qualifier name), which may hold spaces of its own: stripping it could select an
+        object the caller did not name."""
+        if APIBase._is_blank(value):
+            raise ValueError(f'{argument} is blank; pass a name')
+        APIBase._require_name_type(value, argument)
+        return APIBase._as_text(value)
+
+    @staticmethod
+    def _optional_nonblank(value: object, argument: str) -> Optional[str]:
+        """`None` for a value that is not given; otherwise `value` as text, stripped, or `ValueError` when it is
+        blank (an unresolved lookup) or not an id (`_require_id_type`). A filter that is given but blank must not be
+        dropped: the request would then filter on less than the caller named. For a name, use
+        `_optional_nonblank_name`; for a date, `_optional_nonblank_date`."""
+        if value is None:
+            return None
+        if APIBase._is_blank(value):
+            raise ValueError(f'{argument} is blank; pass a value or leave it out')
+        APIBase._require_id_type(value, argument)
+        return APIBase._as_text(value).strip()
+
+    @staticmethod
+    def _optional_nonblank_name(value: object, argument: str) -> Optional[str]:
+        """`_optional_nonblank` for a name: `None` when not given, `ValueError` when blank or not a `str`, else the
+        text AS GIVEN."""
+        if value is None:
+            return None
+        if APIBase._is_blank(value):
+            raise ValueError(f'{argument} is blank; pass a value or leave it out')
+        APIBase._require_name_type(value, argument)
+        return APIBase._as_text(value)
+
+    @staticmethod
+    def _optional_nonblank_date(value: object, argument: str) -> Optional[str]:
+        """`_optional_nonblank` for a date filter: `None` when not given, `ValueError` when blank or not a `str`, a
+        `datetime.date` or a `datetime.datetime`; else its text, stripped. A date or datetime goes out as its
+        `str()` (`2024-01-31`, `2024-01-31 00:00:00`)."""
+        if value is None:
+            return None
+        if APIBase._is_blank(value):
+            raise ValueError(f'{argument} is blank; pass a value or leave it out')
+        if not isinstance(value, (str, datetime.date)):
+            raise ValueError(
+                f'{argument} must be a date (a str, datetime.date or datetime.datetime), '
+                f'not {type(value).__name__} {value!r}'
+            )
+        return APIBase._as_text(value).strip()
 
     @staticmethod
     def _require_id_sequence(ids: Sequence[str], argument: str) -> list[str]:
         """
-        Return `ids` as a list, or raise when it names no id: a bare `str` (it would be sent one
-        character per id), an empty sequence, or an empty id (an unresolved lookup). The whitespace around
-        each `str` id is stripped, so `' a '` is sent as `'a'` and an id of only whitespace counts as empty.
-        The list is taken FIRST, so a one-shot iterable cannot pass the check and then arrive empty, which
-        would widen a delete to the whole group.
+        Return `ids` as a list of text ids, or raise when it names no id: a bare `str` (it would be sent one
+        character per id), an empty sequence, a blank id (an unresolved lookup), or an element that is not a `str`
+        or an `int` (`_require_id_type`, naming `argument[i]`). Each id is taken as text (`_as_text`) with its
+        surrounding whitespace stripped, so `' a '` is sent as `'a'` and `1` as `'1'`. The list is taken FIRST, so
+        a one-shot iterable cannot pass the check and then arrive empty, which would widen a delete to the whole
+        group.
         """
         if isinstance(ids, str):
             raise ValueError(f'{argument} must be a sequence of ids, not a str')
-        id_list = [value.strip() if isinstance(value, str) else value for value in ids]
-        if not id_list or not all(id_list):
+        values = list(ids)
+        if not values or any(APIBase._is_blank(value) for value in values):
             raise ValueError(f'{argument} must be a non-empty sequence of non-empty ids')
-        return id_list
+        for index, value in enumerate(values):
+            APIBase._require_id_type(value, f'{argument}[{index}]')
+        return [APIBase._as_text(value).strip() for value in values]
 
     @staticmethod
     def _require_at_most(count: int, limit: int, argument: str, noun: str) -> None:
         """
         Refuse a `count` above `limit` before any request: the route takes at most `limit` per request,
-        and the methods that call this send one request rather than split it (a split write can leave
-        its earlier batches applied when a later one fails, and the helper returns nothing that tells
-        the caller which were sent). `argument` and `noun` name the parameter and what is counted in
+        and the methods that call this send one request, not several (a split write can leave its earlier
+        requests applied when a later one fails). One request is not all or nothing: its 207 answers each
+        record on its own. `argument` and `noun` name the parameter and what is counted in
         the message (`data holds 501 records; ...`).
         """
         if count > limit:
             raise ValueError(f'{argument} holds {count} {noun}; the route takes at most {limit} per request')
+
+    @staticmethod
+    def _require_whole_number(value: object, argument: str, minimum: int, maximum: Optional[int] = None) -> int:
+        """
+        Return `value` as an `int` when it is an integral number (`_as_integer`: an `int`, `numpy.int64`, any type
+        with `__index__`) from `minimum` to `maximum` (no upper bound when `maximum` is None), or raise `ValueError`
+        naming `argument`. A `bool` is refused (`True` is an `int` and would go out as `1`), and so are a `float` and
+        a numeric `str`: the query value must be the number the caller meant. Takes `object` because an untyped
+        caller can pass anything; the check is the point. Send `str()` of the returned `int`, not of `value`.
+        """
+        bounds = f'from {minimum} to {maximum}' if maximum is not None else f'of {minimum} or more'
+        number = APIBase._as_integer(value)
+        if number is None or number < minimum or (maximum is not None and number > maximum):
+            raise ValueError(f'{argument} must be a whole number {bounds}, not {value!r}')
+        return number
 
     @staticmethod
     def _split_ids(ids: Union[str, Sequence[str]], argument: str) -> list[str]:
@@ -863,31 +1229,65 @@ class APIBase:
         """
         if isinstance(ids, str):
             id_list = [element.strip() for element in ids.split(',')]
-            if not all(id_list):
+            if any(APIBase._is_blank(element) for element in id_list):
                 raise ValueError(f'{argument} must name at least one id, with no empty id between commas')
             return id_list
         return APIBase._require_id_sequence(ids, argument)
 
     @staticmethod
-    def _require_any_filter(filters: Mapping[str, Optional[str]], parameters: str) -> dict[str, str]:
-        """Return the non-empty entries of `filters`, or raise if none survive.
+    def _split_names(names: Union[str, Sequence[str]], argument: str) -> list[str]:
+        """
+        Return `names` as a list of names, or raise when it names none or holds a blank one.
+
+        A sequence is kept AS GIVEN, each name as text (`_as_text`): a name may hold spaces of its own. A `str`
+        is a list the caller joined with `,` (or one name): it is split on `,` and the whitespace around each
+        element is stripped, as the joined form puts it there (`'P50, P90'` gives `['P50', 'P90']`). A name
+        with surrounding spaces, or with a comma, goes in a sequence. A bare `str` that is empty, or an empty
+        element (`'a,'`, `'a, ,b'`), and an empty or blank element of a sequence, raise `ValueError`.
+        """
+        if isinstance(names, str):
+            name_list = [element.strip() for element in names.split(',')]
+            if any(APIBase._is_blank(element) for element in name_list):
+                raise ValueError(f'{argument} must name at least one name, with no blank name between commas')
+            return name_list
+        values = list(names)
+        if not values or any(APIBase._is_blank(value) for value in values):
+            raise ValueError(f'{argument} must be a non-empty sequence of non-blank names')
+        for index, value in enumerate(values):
+            APIBase._require_name_type(value, f'{argument}[{index}]')
+        return [APIBase._as_text(value) for value in values]
+
+    @staticmethod
+    def _require_any_filter(
+        filters: Mapping[str, tuple[str, object]], parameters: str, *, names: Collection[str] = ()
+    ) -> dict[str, str]:
+        """Return the given entries of `filters` as text, or raise if none is given.
 
         Shared by every delete the API refuses to run unfiltered -- company/project/
-        project-company wells, scenarios, type curves. The same guard-then-build block
-        was inlined at each of those sites in two spellings, and both let an empty
-        string through: `chosen_id=''` from an unresolved lookup, paired with a real
-        `data_source`, sent `?chosenID=&dataSource=...` and deleted on a filter the
-        caller never meant. Empty values are dropped here rather than forwarded.
+        project-company wells, scenarios, type curves, proposed wells, production comments.
+        A value of `None` is not given and is left out. A blank value (`_is_blank`: empty or
+        only whitespace, the shape of an unresolved lookup) raises `ValueError` naming the
+        caller's keyword: through 3.3.1 it was dropped, so `chosen_id=''` with a real
+        `data_source` sent `?dataSource=...` alone and deleted on a wider filter than the caller
+        named.
 
-        `filters` is keyed by API query name; `parameters` names the caller-facing
-        keyword arguments for the error message, because the two differ (`well_id` is
-        the parameter, `id` is the query key).
+        `filters` maps each API query key to `(keyword, value)`, the caller-facing keyword argument
+        that holds it, because the two differ (`well_id` is the parameter, `id` is the query key).
+        `parameters` names the keywords for the "none given" message. A value is sent stripped,
+        except under a key in `names` (a scenario or type-curve `name`), which is sent as given.
 
         Distinct from `production._delete_filters`, which is NOT this shape: that
         endpoint requires one SPECIFIC filter (`well`) rather than any one of several,
         and additionally type-checks it. Don't unify them.
         """
-        present = {key: value for key, value in filters.items() if value}
+        present: dict[str, str] = {}
+        for key, (keyword, value) in filters.items():
+            if key in names:
+                text = APIBase._optional_nonblank_name(value, keyword)
+            else:
+                text = APIBase._optional_nonblank(value, keyword)
+            if text is not None:
+                present[key] = text
         if not present:
             raise ValueError(f'Must provide at least one of {parameters}')
 
@@ -933,9 +1333,10 @@ class APIBase:
     ) -> list[Optional[QueryFilters]]:
         """Split a repeated-key filter list longer than `limit` into filters of at most `limit` values each.
 
-        An empty list or a blank string is refused with `ValueError` (it would send no `key`, or `key=`, and may
-        widen the request to every row).
-        `None`, a single string, and a list at or under the limit pass through as one batch. A longer list is
+        An empty list, a blank string, and a list with a blank element are refused with `ValueError` (each would
+        send no `key`, or `key=`, and may widen the request to every row). Every key this is used with holds
+        ids, so the values are sent as text (`_as_text`), stripped.
+        `None`, a single value, and a list at or under the limit pass through as one batch. A longer list is
         de-duplicated first, so a repeated id does not return its rows twice, then cut with `more_itertools.chunked`
         (the same chunker the batched writes use). The batches cover disjoint values, so their rows concatenate and
         their counts add.
@@ -949,17 +1350,29 @@ class APIBase:
             return [None]
 
         values = filters.get(key)
-        if isinstance(values, str) and not values.strip():
-            raise ValueError(f'{key!r} is blank: pass at least one value, or leave {key!r} out to read all')
-        if values is not None and not isinstance(values, (str, int)) and len(values) == 0:
+        if values is None or isinstance(values, int):
+            return [filters]
+        if isinstance(values, str):
+            if APIBase._is_blank(values):
+                raise ValueError(f'{key!r} is blank: pass at least one value, or leave {key!r} out to read all')
+            return [{**filters, key: values.strip()}]
+        value_list = list(values)
+        if not value_list:
             # `_build_params_string` drops an empty list, so the request would carry no `key` and read or count
             # every row: a caller whose lookup found no ids would get the whole table.
             raise ValueError(f'{key!r} is an empty list: pass at least one value, or leave {key!r} out to read all')
-        if values is None or isinstance(values, (str, int)) or len(values) <= limit:
-            return [filters]
+        blank_positions = [index for index, value in enumerate(value_list) if APIBase._is_blank(value)]
+        if blank_positions:
+            # A blank element goes out as `key=`, which a route may read as no filter.
+            raise ValueError(f'{key!r}[{blank_positions[0]}] is blank: pass ids only (an unresolved lookup?)')
+        for index, value in enumerate(value_list):
+            APIBase._require_id_type(value, f'{key!r}[{index}]')
+        stripped = [APIBase._as_text(value).strip() for value in value_list]
+        if len(stripped) <= limit:
+            return [{**filters, key: stripped}]
 
         batches: list[Optional[QueryFilters]] = []
-        for batch_values in chunked(dict.fromkeys(values), limit):
+        for batch_values in chunked(dict.fromkeys(stripped), limit):
             batch: dict[str, Union[str, int, Sequence[str], None]] = {**filters, key: list(batch_values)}
             batches.append(batch)
 

@@ -1,7 +1,21 @@
 # Batched write results can read clean, or be lost after records were applied
 
+Closed: 2026-12-14 -- settled by: all five gaps fixed in `_batch.py`, `_transport.py` and `base._request_batched`: a non-envelope 2xx is a whole-chunk failure with `may_have_applied=True`; every `Exception` of a chunk becomes a whole-chunk failure (an auth-header error reports not applied), with a per-future fallback; a 5xx on a write reports `may_have_applied=True`; `is_chunk_failure` is True for status 0 or >= 400; placeholders are built fresh; an `on_progress` error is raised after the last chunk as `BatchProgressCallbackError` carrying the result
+If this was wrong, you will see: a batched write (`put_forecast_parameters_batched`, `put_project_monthly_productions_batched`) reporting `ok=False` with chunks whose message says "not a 207 envelope" while the server holds every record, i.e. a live route that answers a 2xx without a `results` list
+
 Severity: medium
 Opened: 2026-11-22
+
+## Settled (2026-12-14)
+
+Tests: `tests/test_transport_module.py` (non-envelope bodies, an empty `results` list still read, `is_chunk_failure`
+by status, unshared placeholders), `tests/test_batch_write.py` (no-JSON 2xx, 500 vs 4xx, empty error body, the
+50-record probe with the second token fetch raising, an unexpected error after the send, a worker that raised,
+`KeyboardInterrupt` not swallowed, `on_progress` raising). Each fix was reverted by hand and a test failed.
+
+Not checked: "no live write route answers a 2xx without a per-record `results` list". No live call was made; the
+two `_request_batched` routes (forecast parameters PUT, project monthly productions) are documented with the 207
+envelope. The symptom above is what a counter-example would look like.
 
 ## What happens now
 

@@ -208,7 +208,46 @@ def test_wait_for_job_polls_until_the_status_leaves_pending_and_running(monkeypa
     job_reads: ItemList = [{'status': 'pending'}, {'status': 'running'}, {'status': 'failed'}]
     jobs = iter(job_reads)
     assert APIBase._wait_for_job(lambda: next(jobs), 60.0, 3.0, 'job j1') == {'status': 'failed'}
-    assert sleeps == [3.0, 3.0]
+    assert sleeps == [3.0, 4.5]  # the pause grows by half each poll
+
+
+def test_wait_for_job_pauses_grow_from_poll_seconds_to_a_ten_second_cap(monkeypatch: MonkeyPatch) -> None:
+    clock = install_fake_clock(monkeypatch)
+    running: Item = {'status': 'running'}
+    finished: Item = {'status': 'successful'}
+    job_reads: ItemList = [running] * 8 + [finished]
+    reads = iter(job_reads)
+
+    APIBase._wait_for_job(lambda: next(reads), 900.0, 2.0, 'export job j1')
+
+    assert clock.sleeps == [2.0, 3.0, 4.5, 6.75, 10.0, 10.0, 10.0, 10.0]
+
+
+def test_wait_for_job_keeps_a_poll_seconds_above_the_cap(monkeypatch: MonkeyPatch) -> None:
+    clock = install_fake_clock(monkeypatch)
+    running: Item = {'status': 'running'}
+    finished: Item = {'status': 'successful'}
+    job_reads: ItemList = [running] * 2 + [finished]
+    reads = iter(job_reads)
+
+    APIBase._wait_for_job(lambda: next(reads), 900.0, 15.0, 'export job j1')
+
+    assert clock.sleeps == [15.0, 15.0]
+
+
+def test_wait_for_job_a_forecast_export_of_70_seconds_takes_about_ten_polls(monkeypatch: MonkeyPatch) -> None:
+    # The todo's case: 30-40 polls at a fixed 2 s for an export that finishes in 60-80 s.
+    clock = install_fake_clock(monkeypatch)
+    started = clock.now
+    polls: list[float] = []
+
+    def read_job() -> dict[str, Any]:
+        polls.append(clock.now - started)
+        return {'status': 'running' if clock.now - started < 70.0 else 'complete'}
+
+    APIBase._wait_for_job(read_job, 900.0, 2.0, 'forecast export j1')
+
+    assert len(polls) <= 11
 
 
 def test_wait_for_job_refuses_a_job_with_no_status(monkeypatch: MonkeyPatch) -> None:
@@ -221,12 +260,15 @@ def test_wait_for_job_refuses_a_job_with_no_status(monkeypatch: MonkeyPatch) -> 
         APIBase._wait_for_job(lambda: {'status': None}, 60.0, 3.0, 'shapefile job j1')
 
 
-def test_wait_for_job_raises_before_a_poll_past_the_timeout(monkeypatch: MonkeyPatch) -> None:
+def test_wait_for_job_cuts_the_last_pause_to_poll_at_the_timeout_then_raises(monkeypatch: MonkeyPatch) -> None:
     clock = install_fake_clock(monkeypatch)
+    started = clock.now
     with pytest.raises(TimeoutError, match=r"^formations job j1 is still 'running' after 10\.0 seconds$"):
         APIBase._wait_for_job(lambda: {'status': 'running'}, 10.0, 2.0, 'formations job j1')
-    # Polls at 0, 2, 4, 6, 8 and 10 s; a sixth pause would end at 12 s, past the 10 s timeout.
-    assert clock.sleeps == [2.0] * 5
+    # Polls at 0, 2, 5, 9.5 and 10 s: the fourth pause (6.75 s) would end past the timeout, so it is cut to
+    # the 0.5 s left; with no time left after that poll, it raises. No pause ends past the timeout.
+    assert clock.sleeps == [2.0, 3.0, 4.5, 0.5]
+    assert clock.now - started == 10.0
 
 
 # Item 7: the sender for a signed url on another host
@@ -317,7 +359,7 @@ def test_delete_scenario_wells_sends_one_id_as_one_key(monkeypatch: MonkeyPatch)
 @pytest.mark.parametrize(
     ('wells', 'message'),
     [
-        ('', 'Must provide at least one of wells'),
+        ('', 'wells must name at least one id, with no empty id between commas'),
         ([], 'wells must be a non-empty sequence of non-empty ids'),
         (['w1', ''], 'wells must be a non-empty sequence of non-empty ids'),
         ('w1,', 'wells must name at least one id, with no empty id between commas'),
@@ -369,6 +411,56 @@ def test_send_for_item_returns_an_empty_object_for_an_empty_success_body(
     assert make_offline_api()._send_for_item('post', f'{V1}/x', {'a': 1}) == {}
 
 
+@pytest.mark.parametrize(
+    ('body', 'expected'),
+    [
+        ([{'id': 'a'}, {'id': 'b'}], {'id': 'a'}),
+        (['a', {'id': 'b'}], {}),
+        ([7], {}),
+        ([[{'id': 'a'}]], {}),
+        (5, {}),
+        ('text', {}),
+        (True, {}),
+        ({'id': 'a'}, {'id': 'a'}),
+    ],
+)
+@pytest.mark.parametrize('method', ['get', 'post'])
+def test_send_for_item_reads_a_json_body_that_is_not_an_object(
+    monkeypatch: MonkeyPatch, method: str, body: Any, expected: Item
+) -> None:
+    """A list gives its first element when that is an object, else `{}`; a scalar gives `{}`."""
+    install_recording_transport(monkeypatch, FakeResponse(200, body))
+    assert make_offline_api()._send_for_item(method, f'{V1}/x') == expected
+
+
+@pytest.mark.parametrize('method', ['post', 'put', 'patch', 'delete'])
+def test_send_for_item_returns_an_empty_object_for_a_write_whose_body_is_not_json(
+    monkeypatch: MonkeyPatch, method: str
+) -> None:
+    """The write was answered with a success status: raising would report an applied write as failed."""
+    install_recording_transport(monkeypatch, FakeResponse(200, text='<html>ok</html>'))
+    assert make_offline_api()._send_for_item(method, f'{V1}/x/a', {'a': 1}) == {}
+
+
+def test_send_for_item_raises_for_a_read_whose_body_is_not_json(monkeypatch: MonkeyPatch) -> None:
+    install_recording_transport(monkeypatch, FakeResponse(200, text='<html>ok</html>'))
+    with pytest.raises(ValueError):
+        make_offline_api()._send_for_item('get', f'{V1}/x')
+
+
+@pytest.mark.parametrize(
+    'response', [FakeResponse(200, text=''), FakeResponse(200, text=' \n'), FakeResponse(204, None)]
+)
+@pytest.mark.parametrize('method', ['get', 'head', 'GET'])
+def test_send_for_item_raises_for_a_read_with_an_empty_body(
+    monkeypatch: MonkeyPatch, method: str, response: FakeResponse
+) -> None:
+    # A read applied nothing; an empty body is not the object it asked for, so it is not read as `{}`.
+    install_recording_transport(monkeypatch, response)
+    with pytest.raises(ValueError, match='empty body'):
+        make_offline_api()._send_for_item(method, f'{V1}/x')
+
+
 @pytest.mark.parametrize(('chunksize', 'max_workers'), [(0, 1), (-1, 1), (10, 0)])
 def test_a_batched_write_refuses_a_chunk_size_or_worker_count_below_one(
     monkeypatch: MonkeyPatch, chunksize: int, max_workers: int
@@ -377,4 +469,12 @@ def test_a_batched_write_refuses_a_chunk_size_or_worker_count_below_one(
     transport = install_recording_transport(monkeypatch)
     with pytest.raises(ValueError, match='at least 1'):
         make_offline_api()._request_batched('post', f'{V1}/x', [{'a': 1}], chunksize=chunksize, max_workers=max_workers)
+    assert transport.calls == []
+
+
+def test_a_batched_write_refuses_an_empty_data(monkeypatch: MonkeyPatch) -> None:
+    """An empty `data` sent nothing and returned a clean, empty result, as if a write had been applied."""
+    transport = install_recording_transport(monkeypatch)
+    with pytest.raises(ValueError, match='at least one record'):
+        make_offline_api()._request_batched('put', f'{V1}/x', [], chunksize=10)
     assert transport.calls == []

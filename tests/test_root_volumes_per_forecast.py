@@ -286,3 +286,16 @@ def test_a_well_named_twice_is_requested_once_per_forecast(
 
     listings = [call.url for call in transport.calls if call.url.startswith(f'{V1}/{route}')]
     assert [parse_qs(url.partition('?')[2])['well'] for url in listings] == [['W1'], ['W1']]
+
+
+@pytest.mark.parametrize(('route', 'list_volumes'), GETTERS)
+def test_a_well_named_twice_with_padding_is_requested_once_per_forecast(
+    monkeypatch: MonkeyPatch, route: str, list_volumes: ListVolumes
+) -> None:
+    """The ids are stripped before they are de-duplicated: `' W1 '` and `'W1'` are one well, sent once."""
+    transport = _install_project(monkeypatch, project_count=5)
+
+    list_volumes(make_offline_api(), {'project': 'P', 'well': [' W1 ', 'W1', 'W2 ']})
+
+    listings = [call.url for call in transport.calls if call.url.startswith(f'{V1}/{route}')]
+    assert [parse_qs(url.partition('?')[2])['well'] for url in listings] == [['W1', 'W2'], ['W1', 'W2']]

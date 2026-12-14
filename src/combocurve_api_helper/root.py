@@ -1,12 +1,13 @@
 import warnings
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Optional, cast, overload
+from typing import TYPE_CHECKING, Optional, Union, cast, overload
 
 from typing_extensions import deprecated
 
 from .base import APIBase, Item, ItemList, QueryFilters, WriteResponse
 
 GET_LIMIT = 200
+GET_LIMIT_USERS_ROLES = 25  # the maximum `take` of `/users/roles` (400 above it; dev, 2026-12-14)
 
 
 def _custom_column_argument(custom_column: Optional[str], collection: Optional[str]) -> str:
@@ -23,6 +24,38 @@ def _custom_column_argument(custom_column: Optional[str], collection: Optional[s
     if custom_column is None:
         raise TypeError("missing required argument: 'custom_column'")
     return custom_column
+
+
+_USERS_ROLES_NUMBER_FILTERS = ('skip', 'take')
+
+
+def _checked_users_roles_filters(filters: Optional[QueryFilters]) -> Optional[QueryFilters]:
+    """`filters` of `get_users_roles` with each value checked, or `ValueError` naming the key before any request.
+    `None` leaves its key out. A blank value (empty, only whitespace, or a list that is empty or holds a blank
+    element) can be read as no filter, which would return every user. A value must be a `str` or a sequence of
+    `str`; `skip` and `take` may be a whole number (`APIBase._require_whole_number`, sent as its `int`). Any other
+    value (a float, bytes, a set, a list holding a number) raised `TypeError` from the blank check or was sent as
+    its `str()`."""
+    if filters is None:
+        return None
+    checked: dict[str, Union[str, int, Sequence[str], None]] = {}
+    for key, value in filters.items():
+        argument = f'filters[{key!r}]'
+        if value is None:
+            continue
+        if APIBase._is_blank(value):
+            raise ValueError(f'{argument} is blank; pass a value or leave the key out')
+        if isinstance(value, str):
+            checked[key] = value
+        elif key in _USERS_ROLES_NUMBER_FILTERS and APIBase._as_integer(value) is not None:
+            checked[key] = APIBase._require_whole_number(value, argument, 0)
+        elif isinstance(value, Sequence) and all(isinstance(element, str) for element in value):
+            if any(APIBase._is_blank(element) for element in value):
+                raise ValueError(f'{argument} is blank; pass a value or leave the key out')
+            checked[key] = list(value)
+        else:
+            raise ValueError(f'{argument} must be a str or a sequence of str, not {type(value).__name__} {value!r}')
+    return checked
 
 
 # The root volume routes reject any request that does not scope itself to one of these.
@@ -196,11 +229,11 @@ class Root(APIBase):
         url += self._build_params_string(filters)
         return url
 
-    def get_users_roles_url(self) -> str:
+    def get_users_roles_url(self, filters: Optional[QueryFilters] = None) -> str:
         """
-        Returns the API url for company users and their roles.
+        Returns the API url for company users and their roles, with `filters` as its query string.
         """
-        return f'{self.API_BASE_URL}/users/roles'
+        return f'{self.API_BASE_URL}/users/roles' + self._build_params_string(filters)
 
     @overload
     def get_project_custom_columns_url(
@@ -431,8 +464,9 @@ class Root(APIBase):
         wells = filters_without_project.get('well')
         if isinstance(wells, Sequence) and not isinstance(wells, str):
             # A well named twice would read its rows twice, which the repeated-pair check below reads as the
-            # server defect; `_filter_value_batches` de-duplicates only a list it splits.
-            filters_without_project['well'] = list(dict.fromkeys(wells))
+            # server defect; `_filter_value_batches` de-duplicates only a list it splits. Stripped first, as
+            # every request sends the ids, so `' a '` and `'a'` are one well.
+            filters_without_project['well'] = list(dict.fromkeys(self._as_text(well).strip() for well in wells))
         rows: ItemList = []
         for forecast in self.get_forecasts(project_id):
             forecast_filters = {**filters_without_project, 'forecast': str(forecast['id'])}
@@ -523,7 +557,7 @@ class Root(APIBase):
             self.get_root_forecast_daily_volumes_url, self.count_root_forecast_daily_volumes, filters
         )
 
-    # Provenance: the project count equals the sum of the per-forecast counts on every project examined (one tenant),
+    # Provenance: the project count equalled the sum of the per-forecast counts on every project examined (one tenant),
     # 2026-11-21.
     def count_root_forecast_daily_volumes(self, filters: Optional[QueryFilters] = None) -> int:
         """
@@ -533,8 +567,9 @@ class Root(APIBase):
         `forecast`. A `well` list longer than 100 is counted in batches of 100 and the counts are summed.
         For the count of one forecast by its path, use `Forecasts.count_forecast_daily_volumes`.
 
-        With `project` alone the count is right and is not affected by the listing defect described in
-        `get_root_forecast_daily_volumes`; that method sends this count to check its project read.
+        With `project` alone the count matched the sum of the per-forecast counts on every project examined, where
+        the listing defect described in `get_root_forecast_daily_volumes` did not reach it; that method sends this
+        count to check its project read.
 
         https://docs.api.combocurve.com/api/head-root-forecast-daily-volumes
         """
@@ -606,7 +641,7 @@ class Root(APIBase):
             self.get_root_forecast_monthly_volumes_url, self.count_root_forecast_monthly_volumes, filters
         )
 
-    # Provenance: the project count equals the sum of the per-forecast counts on every project examined (one tenant),
+    # Provenance: the project count equalled the sum of the per-forecast counts on every project examined (one tenant),
     # 2026-11-21.
     def count_root_forecast_monthly_volumes(self, filters: Optional[QueryFilters] = None) -> int:
         """
@@ -616,8 +651,9 @@ class Root(APIBase):
         `forecast`. A `well` list longer than 100 is counted in batches of 100 and the counts are summed.
         For the count of one forecast by its path, use `Forecasts.count_forecast_monthly_volumes`.
 
-        With `project` alone the count is right and is not affected by the listing defect described in
-        `get_root_forecast_monthly_volumes`; that method sends this count to check its project read.
+        With `project` alone the count matched the sum of the per-forecast counts on every project examined, where
+        the listing defect described in `get_root_forecast_monthly_volumes` did not reach it; that method sends this
+        count to check its project read.
 
         https://docs.api.combocurve.com/api/head-root-forecast-monthly-volumes
         """
@@ -625,9 +661,24 @@ class Root(APIBase):
             self.get_root_forecast_monthly_volumes_url, _require_volume_scope(filters), 'well'
         )
 
-    def get_users_roles(self) -> ItemList:
+    # Provenance: dev, 2026-12-14 (read-only GETs): `take=25` answered 200, `take=26` and `take=200` (this method's
+    # page size until then, so every call failed) 400 "`26` is out of the valid range. Must be between 1 and 25".
+    # Each of `userId`, `email` and `project` (values from the first record) narrowed the list to one user;
+    # `role=Project Administrator` to three; a `userId` or `project` that matches nothing, or an unknown `role`
+    # label, answered 200 with an empty list.
+    def get_users_roles(self, filters: Optional[QueryFilters] = None) -> ItemList:
         """
-        Returns a list of company users and their roles.
+        Returns a list of company users and their roles, in pages of 25 (the route's maximum; it answers a larger
+        `take` with 400).
+
+        `filters` take the query keys the route documents: `userId`, `email`, `project` (a project id) and `role`
+        (a role label such as `Project Administrator`, as `roles` reads), plus `sort`, `skip` and `take`. A
+        `userId` or `project` that matches nothing, and an unknown `role` label, answered with an empty list when
+        probed; no other filter was tried with a value that matches nothing. A value of `None` leaves its key
+        out; a blank value (empty, only whitespace, or a list that is empty or holds a blank element) is refused
+        with `ValueError` before any request, because the route could read it as no filter and return every user.
+        A value must be a `str`, a sequence of `str` (sent as repeated keys), or, for `skip` and `take`, a whole
+        number; any other value (a float, bytes, a set, a list holding a number) is refused with `ValueError`.
 
         https://docs.api.combocurve.com/api/get-users-roles
 
@@ -650,8 +701,8 @@ class Root(APIBase):
             }
         ]
         """
-        url = self.get_users_roles_url()
-        params = {'take': GET_LIMIT}
+        url = self.get_users_roles_url(_checked_users_roles_filters(filters))
+        params = {'take': GET_LIMIT_USERS_ROLES}
         return self._get_items(url, params)
 
     @overload

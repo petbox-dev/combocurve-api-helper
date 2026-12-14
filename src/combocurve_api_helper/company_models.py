@@ -2,10 +2,10 @@ from typing import Optional, Union, cast
 
 from requests import Response
 
+from ._econ_model_base import GET_LIMIT_BY_ECON_MODEL_TYPE, _get_limit_for_econ_model_type
 from ._econ_model_base import POST_LIMIT as POST_LIMIT  # re-exported: an importable public name
 from ._econ_model_base import PUT_LIMIT as PUT_LIMIT
 from .base import LIST_SORT_ORDER, APIBase, Item, ItemList, WriteResponse
-from .config import EconModelEntry
 
 GET_LIMIT = 200
 
@@ -48,23 +48,13 @@ class CompanyModels(APIBase):
         A type whose `hasCompanyRoute` is false (Emission, FluidModel) raises `ValueError`
         before any request.
         """
-
-        def _get_model_entry(econ_model_type: str) -> Union[EconModelEntry, None]:
-            for model in APIBase.ECON_MODELS:
-                if model['econModelType'].casefold() == econ_model_type.casefold():
-                    return model
-
-            return None
-
-        entry = _get_model_entry(econ_model_type)
-        assert entry is not None and entry['route'] is not None, f'Invalid econ model type: {econ_model_type}'
-        if not entry['hasCompanyRoute']:
+        if not self._econ_model_entry(econ_model_type)['hasCompanyRoute']:
             raise ValueError(
                 f'ComboCurve has no company route for {econ_model_type}; '
                 'use the project route (get_econ_models_by_type)'
             )
 
-        route = entry['route']
+        route = self._econ_model_route(econ_model_type)
         url = f'{self.API_BASE_URL}/econ-models/{route}'
         if filters is None:
             return url
@@ -346,10 +336,12 @@ class CompanyModels(APIBase):
         """
         Returns a list of econ models by type. Allows `econModelType` passed as
         a parameter rather than calling a different function for each model
-        type.
+        type. `econ_model_type` may be in any form (`ProductionTaxes`, `productionTaxes`, `production-taxes`);
+        the page size is the type's (`_econ_model_base.GET_LIMIT_BY_ECON_MODEL_TYPE`: 5,000 for production
+        taxes, else 200).
         """
         url = self.get_company_econ_models_by_type_url(econ_model_type, filters)
-        params = {'take': GET_LIMIT}
+        params = {'take': _get_limit_for_econ_model_type(econ_model_type)}
         econ_models = self._get_items(url, params)
 
         return self._keysort(econ_models, SORT_ORDER)
@@ -538,10 +530,10 @@ class CompanyModels(APIBase):
 
     def get_company_production_taxes_models(self, filters: Optional[dict[str, str]] = None) -> ItemList:
         """
-        Returns a list of production taxes models.
+        Returns a list of production taxes models, in pages of 5,000 (the route's maximum).
         """
         url = self.get_company_production_taxes_models_url(filters)
-        params = {'take': GET_LIMIT}
+        params = {'take': GET_LIMIT_BY_ECON_MODEL_TYPE['ProductionTaxes']}
         production_taxes = self._get_items(url, params)
 
         return self._keysort(production_taxes, SORT_ORDER)

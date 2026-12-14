@@ -1,4 +1,5 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 from typing import Optional, Union, cast
 
 from requests import Response
@@ -6,6 +7,20 @@ from requests import Response
 from .base import LIST_SORT_ORDER, WELL_FILTER_LIMIT, APIBase, Item, ItemList, QueryFilters, WriteResponse
 
 GET_LIMIT = 200
+# Page sizes above `GET_LIMIT` for the econ-model types whose list route takes more, keyed by `econModelType`.
+# Provenance: dev, 2026-12-14 (read-only GETs): the project and company production-taxes lists answered `take=5000`
+# with 200 and `take=5001` with 400 "`5001` is out of the valid range. Must be between 1 and 5000".
+GET_LIMIT_BY_ECON_MODEL_TYPE: Mapping[str, int] = MappingProxyType({'ProductionTaxes': 5000})
+
+
+def _get_limit_for_econ_model_type(econ_model_type: str) -> int:
+    """The page size of the econ-model list of `econ_model_type`, named in any form (`APIBase._econ_model_entry`:
+    `ProductionTaxes`, `productiontaxes`, `production-taxes`): `GET_LIMIT_BY_ECON_MODEL_TYPE` read by the canonical
+    `econModelType`, else `GET_LIMIT`. Shared by the project and company by-type reads."""
+    canonical = APIBase._econ_model_entry(econ_model_type)['econModelType']
+    return GET_LIMIT_BY_ECON_MODEL_TYPE.get(canonical, GET_LIMIT)
+
+
 POST_LIMIT = 500  # econ-model records per POST (C# SDK docs, read 2026-12-08)
 PUT_LIMIT = 500  # econ-model records per PUT (C# SDK docs, read 2026-12-08)
 ASSIGNMENT_WRITE_LIMIT = 500  # assignment records per POST/PUT (C# SDK docs, read 2026-12-08)
@@ -50,16 +65,7 @@ class _EconModelMethodsBase(APIBase):
         type. Allows `econModelType` passed as a parameter rather than calling
         a different function for each model type.
         """
-
-        def _get_route_for_model(econ_model_type: str) -> Union[str, None]:
-            for model in APIBase.ECON_MODELS:
-                if model['econModelType'].casefold() == econ_model_type.casefold():
-                    return model['route']
-
-            return None
-
-        route = _get_route_for_model(econ_model_type)
-        assert route is not None, f'Invalid econ model type: {econ_model_type}'
+        route = self._econ_model_route(econ_model_type)
         url = f'{self.API_BASE_URL}/projects/{project_id}/econ-models/{route}'
         if filters is None:
             return url
@@ -96,22 +102,8 @@ class _EconModelMethodsBase(APIBase):
         parameter rather than calling a different function for each model type.
         A sequence value in `filters` repeats its key (the DELETE `wells`).
         """
-
-        def _get_route_for_assignment(econ_model_type: str) -> Union[str, None]:
-            # The assignment route's {econName} path segment is the KEBAB
-            # `route` (e.g. `fluid-models`), NOT the PascalCase `econModelType`.
-            # The server tolerates PascalCase for most types by coincidental
-            # normalization, but REJECTS it for FluidModel
-            # (`InvalidEconName: fluidmodel`); only the `route` resolves for all
-            # types. Verified live 2026-07. See econModels.json name-form note.
-            for model in APIBase.ECON_MODELS:
-                if model['econModelType'].casefold() == econ_model_type.casefold():
-                    return model['route']
-
-            return None
-
-        route = _get_route_for_assignment(econ_model_type)
-        assert route is not None, f'Invalid econ model type: {econ_model_type}'
+        # The {econName} path segment is the kebab `route`, not the PascalCase type (`_econ_model_route`).
+        route = self._econ_model_route(econ_model_type)
         url = f'{self.API_BASE_URL}/projects/{project_id}/econ-models/{route}/{model_id}/assignments'
         if filters is None:
             return url
@@ -163,10 +155,11 @@ class _EconModelMethodsBase(APIBase):
         """
         Returns a list of econ models by type. Allows `econModelType` passed as
         a parameter rather than calling a different function for each model
-        type.
+        type. `econ_model_type` may be in any form (`ProductionTaxes`, `productionTaxes`, `production-taxes`);
+        the page size is the type's (`GET_LIMIT_BY_ECON_MODEL_TYPE`: 5,000 for production taxes, else 200).
         """
         url = self.get_econ_models_by_type_url(project_id, econ_model_type, filters)
-        params = {'take': GET_LIMIT}
+        params = {'take': _get_limit_for_econ_model_type(econ_model_type)}
         econ_models = self._get_items(url, params)
 
         return self._keysort(econ_models, LIST_SORT_ORDER)
@@ -276,7 +269,6 @@ class _EconModelMethodsBase(APIBase):
         A `data` of more than 500 records is refused with `ValueError` before any request, not split: a
         split write can leave its earlier requests applied when a later one fails.
         """
-        self._require_records(data, 'assignment record')
         self._require_at_most(len(data), ASSIGNMENT_WRITE_LIMIT, 'data', 'records')
         url = self.get_econ_model_assignments_by_type_by_id_url(project_id, econ_model_type, model_id)
         return cast('list[WriteResponse]', self._post_items(url, data))
@@ -290,7 +282,6 @@ class _EconModelMethodsBase(APIBase):
         A `data` of more than 500 records is refused with `ValueError` before any request, not split: a
         split write can leave its earlier requests applied when a later one fails.
         """
-        self._require_records(data, 'assignment record')
         self._require_at_most(len(data), ASSIGNMENT_WRITE_LIMIT, 'data', 'records')
         url = self.get_econ_model_assignments_by_type_by_id_url(project_id, econ_model_type, model_id)
         return cast('list[WriteResponse]', self._put_items(url, data))
@@ -307,6 +298,7 @@ class _EconModelMethodsBase(APIBase):
         qualifier_name: Optional[str] = None,
         wells: Union[str, Sequence[str], None] = None,
         all_wells: Optional[bool] = None,
+        incremental_index: Optional[int] = None,
     ) -> list[Response]:
         """Delete assignments for a specific econ model (by type + id).
 
@@ -315,6 +307,15 @@ class _EconModelMethodsBase(APIBase):
         `allWells` are optional filters narrowing which assignments are
         removed. Confirmed against the official ComboCurve Postman
         collection.
+
+        `incremental_index` (sent as `incrementalIndex`) names the incremental row to clear; omitted or `0`
+        clears the base row of each well. A value that is not a whole number of 0 or more (a `bool`
+        included) is refused with `ValueError` before any request. Documented by ComboCurve's C# SDK; not
+        verified live.
+
+        ComboCurve's C# SDK says `qualifierName` is required for every type except general options. This
+        method still allows `qualifier_name=None` and then sends no `qualifierName`; whether the route
+        refuses that or unassigns in every qualifier is not verified live.
 
         `wells` accepts either a sequence of well-id strings or a string of
         one id or several joined with `,` (kept for backward compatibility).
@@ -344,13 +345,12 @@ class _EconModelMethodsBase(APIBase):
 
         https://docs.api.combocurve.com/api/delete-econ-model-assignment-delete"""
         # A blank `scenarioId` or `qualifierName` the route may read as absent would widen the unassign.
-        if not scenario_id.strip():
-            raise ValueError('scenario_id must name a scenario; it is blank')
-        filters: dict[str, Union[str, Sequence[str]]] = {'scenarioId': scenario_id}
-        if qualifier_name is not None:
-            if not qualifier_name.strip():
-                raise ValueError('qualifier_name must name a qualifier, or be None for every qualifier; it is blank')
-            filters['qualifierName'] = qualifier_name
+        filters: dict[str, Union[str, Sequence[str]]] = {
+            'scenarioId': self._require_nonblank_id(scenario_id, 'scenario_id')
+        }
+        qualifier = self._optional_nonblank_name(qualifier_name, 'qualifier_name')
+        if qualifier is not None:
+            filters['qualifierName'] = qualifier
 
         if wells is not None:
             well_ids = self._split_ids(wells, 'wells')
@@ -359,6 +359,9 @@ class _EconModelMethodsBase(APIBase):
 
         if all_wells is not None:
             filters['allWells'] = str(all_wells).lower()
+
+        if incremental_index is not None:
+            filters['incrementalIndex'] = str(self._require_whole_number(incremental_index, 'incremental_index', 0))
 
         url = self.get_econ_model_assignments_by_type_by_id_url(project_id, econ_model_type, model_id, filters)
         return self._delete_responses(url, data=[])

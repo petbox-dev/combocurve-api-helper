@@ -3,8 +3,9 @@
 Before `APIBase._require_any_filter`, this block was inlined at five sites in two
 spellings, and both forwarded empty strings: `chosen_id=''` from an unresolved lookup
 paired with a real `data_source` sent `?chosenID=&dataSource=...`, deleting on a filter
-the caller never meant. These tests pin both halves -- that nothing is sent when every
-filter is empty, and that an empty filter is dropped rather than forwarded.
+the caller never meant. The helper then dropped the empty value, which sent `?dataSource=...`
+alone: still a wider delete than the caller named. These tests pin that nothing is sent when
+no filter is given, and that a blank filter (empty or only whitespace) is refused, not dropped.
 """
 
 import pytest
@@ -66,7 +67,7 @@ def test_all_filters_empty_raises_and_sends_nothing(
     api, transport = recording
     empty = dict.fromkeys(valid, '')
 
-    with pytest.raises(ValueError, match='Must provide at least one of'):
+    with pytest.raises(ValueError, match='is blank; pass a value or leave it out'):
         getattr(api, method)(*args, **empty)
 
     assert _urls(transport) == []
@@ -93,13 +94,13 @@ SCENARIO_GUARDED_DELETES: list[tuple[str, tuple[str, ...], tuple[str, ...], str]
         'delete_scenario_wells',
         (PROJECT_ID, SCENARIO_ID, ''),
         (PROJECT_ID, SCENARIO_ID, WELL_ID),
-        'Must provide at least one of wells',
+        'wells must name at least one id',
     ),
     (
         'delete_scenario_combo',
         (PROJECT_ID, SCENARIO_ID, ''),
         (PROJECT_ID, SCENARIO_ID, 'saved'),
-        'Must provide at least one of saved_name',
+        'saved_name is blank; pass a name',
     ),
     (
         'delete_scenario_qualifiers',
@@ -147,22 +148,22 @@ def test_scenario_qualifiers_mixed_empty_is_refused(recording: Recording, args: 
     assert _urls(transport) == []
 
 
+@pytest.mark.parametrize('blank', ['', '   '])
 @pytest.mark.parametrize('method', ['delete_company_wells', 'delete_project_company_wells', 'delete_project_wells'])
-def test_an_empty_filter_is_dropped_not_forwarded(recording: Recording, method: str) -> None:
-    """The specific hazard: an empty value alongside a real one must not reach the query.
+def test_a_blank_filter_is_refused_not_dropped(recording: Recording, method: str, blank: str) -> None:
+    """The specific hazard: a blank value alongside a real one must neither reach the query nor be dropped.
 
-    Covers all three sibling well deletes that share the `chosen_id`/`data_source`/`well_id`
-    guard, not just `delete_company_wells` -- a regression in any one of them would forward
-    `?chosenID=&dataSource=internal` and pass a single-method test.
+    Forwarded, it sent `?chosenID=&dataSource=internal`; dropped (through 3.3.1), it sent
+    `?dataSource=internal` alone and deleted every well of that data source. Covers all three
+    sibling well deletes that share the `chosen_id`/`data_source`/`well_id` guard.
     """
     api, transport = recording
     args = () if method == 'delete_company_wells' else (PROJECT_ID,)
 
-    getattr(api, method)(*args, chosen_id='', data_source='internal')
+    with pytest.raises(ValueError, match='chosen_id is blank'):
+        getattr(api, method)(*args, chosen_id=blank, data_source='internal')
 
-    (url,) = _urls(transport)
-    assert 'chosenID' not in url
-    assert url.endswith('?dataSource=internal')
+    assert _urls(transport) == []
 
 
 def test_delete_company_wells_filters_are_keyword_only(recording: Recording) -> None:
@@ -178,10 +179,23 @@ def test_delete_company_wells_filters_are_keyword_only(recording: Recording) -> 
 
 
 def test_helper_keys_the_result_by_api_name_and_reports_parameter_names() -> None:
-    assert APIBase._require_any_filter({'chosenID': 'A', 'dataSource': None}, 'x or y') == {'chosenID': 'A'}
+    assert APIBase._require_any_filter(
+        {'chosenID': ('chosen_id', ' A '), 'dataSource': ('data_source', None)}, 'x or y'
+    ) == {'chosenID': 'A'}
 
     with pytest.raises(ValueError, match='Must provide at least one of chosen_id, data_source, or well_id'):
         APIBase._require_any_filter(
-            {'chosenID': None, 'dataSource': '', 'id': None},
+            {'chosenID': ('chosen_id', None), 'dataSource': ('data_source', None), 'id': ('well_id', None)},
             'chosen_id, data_source, or well_id',
         )
+
+    with pytest.raises(ValueError, match='data_source is blank'):
+        APIBase._require_any_filter(
+            {'chosenID': ('chosen_id', 'A'), 'dataSource': ('data_source', ' ')}, 'chosen_id, data_source, or well_id'
+        )
+
+
+def test_helper_sends_a_name_key_as_given() -> None:
+    assert APIBase._require_any_filter(
+        {'name': ('scenario_name', ' Base '), 'id': ('scenario_id', None)}, 'x or y', names={'name'}
+    ) == {'name': ' Base '}

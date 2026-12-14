@@ -1,7 +1,23 @@
 # Chunked writes lose the earlier envelopes when a later request fails
 
+Closed: 2026-12-14 -- settled by: a later failure raises `PartialWriteError` (exported) as a subclass of the exception actually raised (one cached class per type, picklable), carrying `responses`, `envelopes`, `records_applied`, `records_total` and `failed_request_may_have_applied`; a failed first request raises the plain error; the assignment writes still refuse above their cap
+If this was wrong, you will see: an `except requests.HTTPError` (or `ConnectionError`, `ReadTimeout`) that no longer catches a failed split write, or a `PartialWriteError` whose `records_applied` does not match the records the server holds
+
 Severity: low
 Opened: 2026-12-08
+
+## Settled (2026-12-14)
+
+`base._request_items_pages_chunks` counts the records of each request answered with a success status and keeps
+the responses; a failure after at least one response is re-raised as `partial_write_error(...)` from the
+original (`_partial_write.py`). `failed_request_may_have_applied` is True for a 5xx, a connection failure after
+the send, or a non-`requests` error on a write; False for a 4xx, a request never sent, or a read-only method.
+Assignment writes: decided not to split (the maintainer's brief, 2026-12-14); they keep refusing above 500.
+
+Tests (`tests/test_write_chunk_limits.py`): the pinning test now asserts the envelope and the count
+(`test_a_failed_later_directional_request_raises_with_the_earlier_envelope`), plus a 500, a `ReadTimeout`
+after send, a never-sent `ConnectTimeout`, a failed first request, pickling, and one class per wrapped type.
+Each part was reverted by hand and a test failed.
 
 ## What happens now
 

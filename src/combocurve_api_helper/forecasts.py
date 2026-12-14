@@ -11,6 +11,9 @@ from .base import LIST_SORT_ORDER, WELL_LIST_SORT_ORDER, APIBase, Item, ItemList
 
 GET_LIMIT = 200
 GET_LIMIT_OUTPUTS_ARIES = 1000
+# Provenance: dev, 2026-12-14 (read-only GETs on a forecast of 6,890 wells): `take=1000` answered 200 with 1,000 wells,
+# `take=1001` 400 "`1001` is out of the valid range. Must be between 1 and 1000".
+GET_LIMIT_FORECAST_WELLS = 1000
 POST_FORECASTS_LIMIT = 500  # records per POST (C# SDK docs, read 2026-12-08)
 PUT_VOLUMES_LIMIT = 200  # well records per forecast daily or monthly volumes PUT (C# SDK docs, read 2026-12-08)
 
@@ -707,7 +710,7 @@ class Forecasts(APIBase):
         ]
         """
         url = self.get_forecast_wells_url(project_id, forecast_id, filters)
-        params = {'take': GET_LIMIT}
+        params = {'take': GET_LIMIT_FORECAST_WELLS}
         wells = self._get_items(url, params=params)
 
         return self._keysort(wells, WELL_LIST_SORT_ORDER)
@@ -751,7 +754,9 @@ class Forecasts(APIBase):
         return forecasts[0]
 
     # Provenance: the empty success body was verified live 2026-11-22.
-    def delete_forecast_by_id(self, project_id: str, forecast_id: str) -> CaseInsensitiveDict[str]:
+    def delete_forecast_by_id(
+        self, project_id: str, forecast_id: str, delete_type_curves: Optional[bool] = None
+    ) -> CaseInsensitiveDict[str]:
         """
         Deletes a specific forecast from its project id and forecast id, and returns the headers of the
         delete response.
@@ -760,9 +765,22 @@ class Forecasts(APIBase):
         method returned the parsed body, so it raised `JSONDecodeError` after the forecast was already
         deleted; it now returns the headers, like the other delete-by-id methods.
 
+        `delete_type_curves=True` (sent as `deleteTypeCurves=true`) also deletes every type curve made from the
+        forecast; `False` sends `deleteTypeCurves=false`, and `None` (the default) sends nothing. Any other value
+        (`'false'`, `0`, `1`) is refused with `ValueError` before any request: the truth of `'false'` is True, so it
+        would delete the type curves. Documented by ComboCurve's C# SDK ("deletes all type-curves associated with
+        the forecastId"); not verified live (this method deletes, so it was not run).
+
         https://docs.api.combocurve.com/api/delete-forecast-by-id
         """
         url = self.get_forecast_by_id_url(project_id, forecast_id)
+        if delete_type_curves is not None:
+            if not isinstance(delete_type_curves, bool):
+                raise ValueError(
+                    f'delete_type_curves must be True, False or None, not {type(delete_type_curves).__name__} '
+                    f'{delete_type_curves!r}'
+                )
+            url += self._build_params_string({'deleteTypeCurves': 'true' if delete_type_curves else 'false'})
         return self._delete_headers(url)
 
     def patch_forecast_by_id(self, project_id: str, forecast_id: str, data: Item) -> Item:
@@ -857,10 +875,10 @@ class Forecasts(APIBase):
         at most 100 per request, so a longer list is split into requests of 100 wells and the outputs
         are combined into one list. A comma-joined string is rejected by the API (400).
 
-        A segment's `slope` is the SIGN of the slope (-1, 0 or 1) for every segment type, not its
-        value; the value is `slopeValue`, which only `linear` segments carry. `arps`, `arps_modified` and
-        `exp_dec` read -1, `arps_inc` and `exp_inc` read 1, `flat` and `empty` read 0, all with no
-        `slopeValue`; every `linear` segment has `slopeValue` (for example `qStart` 350, `qEnd` 940 over
+        In the 3,695 outputs read, a segment's `slope` was the SIGN of the slope (-1, 0 or 1) for every segment
+        type, not its value; the value is `slopeValue`, which only `linear` segments carried. `arps`,
+        `arps_modified` and `exp_dec` read -1, `arps_inc` and `exp_inc` read 1, `flat` and `empty` read 0, all
+        with no `slopeValue`; every `linear` segment had `slopeValue` (for example `qStart` 350, `qEnd` 940 over
         30 days: `slope` 1, `slopeValue` 19.67). The examples below are spoofed and show both fields with
         the same number. The writes (`post_forecast_segment_parameters`, `put_forecast_segment_parameters`)
         take the value in `slope` and refuse `slopeValue`.
@@ -1040,8 +1058,9 @@ class Forecasts(APIBase):
         """
         Returns a specific forecast output from its forecast id and output id.
 
-        A segment's `slope` is the sign of the slope (-1, 0 or 1), not its value; the value is
-        `slopeValue`, which only `linear` segments carry. See `get_forecast_outputs` for each segment type.
+        In the 3,695 outputs read through `get_forecast_outputs` (this route was not read for the check), a
+        segment's `slope` was the sign of the slope (-1, 0 or 1), not its value; the value was `slopeValue`,
+        which only `linear` segments carried. See `get_forecast_outputs` for each segment type.
         The examples below are spoofed and show both fields with the same number.
 
         https://docs.api.combocurve.com/api/get-forecast-output-by-id
@@ -1674,9 +1693,16 @@ class Forecasts(APIBase):
         want parallel throughput; `on_progress` is called once per completed
         chunk (from the calling thread) for progress reporting.
 
-        A failed chunk with `may_have_applied=True` (a gateway status, or a connection
-        lost after the chunk was sent) is counted in `failed_count`, but the server may
-        have applied it: check the server before sending it again.
+        A failed chunk with `may_have_applied=True` (a 5xx status, a success with no 207
+        envelope or with a `results` list whose length differs from the chunk's records, or a
+        connection lost or other error after the chunk was sent) is counted
+        in `failed_count`, but the server may have applied it: check the server before
+        sending it again.
+
+        An empty `data`, or a `chunksize` or `max_workers` below 1, raises `ValueError` before any
+        request. An `on_progress` that raises does not stop the write: every chunk is still sent, and
+        `BatchProgressCallbackError` (its `result` holds the whole `BatchWriteResult`, its `__cause__` the
+        callback's first exception) is raised after the last chunk.
         """
         url = self.get_forecast_parameters_url(project_id, forecast_id)
         return self._request_batched(
@@ -1699,19 +1725,35 @@ class Forecasts(APIBase):
         base_url = self.get_forecast_run_url(project_id, forecast_id)
         return f'{base_url}/{job_id}'
 
-    def post_forecast_run(self, project_id: str, forecast_id: str, configuration_id: Optional[str] = None) -> ItemList:
+    def post_forecast_run(
+        self,
+        project_id: str,
+        forecast_id: str,
+        configuration_id: Optional[str] = None,
+        settings: Optional[Item] = None,
+    ) -> ItemList:
         """
         Starts an (async) run of a specific forecast, optionally using a named
         forecast configuration. Returns the run job (carrying its `jobId`); poll
         `get_forecast_run_by_job_id` for status.
+
+        `settings` overrides run settings for this run only: merged onto the saved configuration when
+        `configuration_id` is given, else onto ComboCurve's defaults; the saved configuration is not changed. Its
+        shape is the settings of a forecast configuration (`forecastScope`, `resolution`, `overwriteManual`,
+        `automaticForecast`). With neither argument the body is `{}` (ComboCurve's defaults). The four modes,
+        the 409 for a forecast that already has a pending or running run, and the 429 for a tenant with too many
+        runs in progress are documented by ComboCurve's C# SDK; not verified live (verifying needs a run). A 429
+        is retried by the transport; a 409 is raised.
         """
-        # The run endpoint receives a single object body ({configurationId}), not
+        # The run endpoint receives a single object body ({configurationId, settings}), not
         # a list, so `self._post_items` (which chunks a list) does not apply.
         url = self.get_forecast_run_url(project_id, forecast_id)
 
-        data: dict[str, str] = {}
+        data: Item = {}
         if configuration_id is not None:
             data['configurationId'] = configuration_id
+        if settings is not None:
+            data['settings'] = settings
 
         response = self._request_with_retry('post', url, json_body=data)
         response.raise_for_status()

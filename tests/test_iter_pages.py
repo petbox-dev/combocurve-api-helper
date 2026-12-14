@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import os
+import warnings
 from typing import TYPE_CHECKING
 
 import pytest
@@ -98,6 +100,7 @@ def test_params_already_in_the_url_are_dropped(monkeypatch: MonkeyPatch) -> None
     assert not transport.calls[0].params
 
 
+@pytest.mark.filterwarnings('ignore:_get_items_iterator is deprecated:DeprecationWarning')
 def test_get_items_iterator_yields_the_same_pages_as_iter_pages(monkeypatch: MonkeyPatch) -> None:
     api: ComboCurveAPI = make_offline_api()
     three_pages(monkeypatch)
@@ -107,6 +110,25 @@ def test_get_items_iterator_yields_the_same_pages_as_iter_pages(monkeypatch: Mon
 
     assert from_private == from_public == [FIRST_PAGE, SECOND_PAGE, THIRD_PAGE]
     assert [call.url for call in transport.calls] == [FIRST_URL, SECOND_URL, THIRD_URL]
+
+
+def test_get_items_iterator_warns_on_its_first_read_attributed_to_the_caller(monkeypatch: MonkeyPatch) -> None:
+    transport = three_pages(monkeypatch)
+
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter('always')
+        iterator = make_offline_api()._get_items_iterator(FIRST_URL)
+        assert recorded == []  # lazy: neither a warning nor a request before the first read
+        assert transport.calls == []
+        first = next(iterator)
+
+    assert first == FIRST_PAGE
+    deprecations = [warning for warning in recorded if issubclass(warning.category, DeprecationWarning)]
+    assert len(deprecations) == 1
+    message = str(deprecations[0].message)
+    assert 'iter_pages' in message
+    assert 'removed in a 3.x release, not before 2027-01-31' in message
+    assert os.path.normcase(deprecations[0].filename) == os.path.normcase(__file__)
 
 
 def test_get_items_flattens_what_iter_pages_yields(monkeypatch: MonkeyPatch) -> None:

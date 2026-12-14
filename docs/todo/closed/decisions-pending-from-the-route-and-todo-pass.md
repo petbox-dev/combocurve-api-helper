@@ -1,5 +1,8 @@
 # Decisions pending from the route and TODO pass
 
+Closed: 2026-12-14 -- settled by: the last open item is done: `_get_items_iterator` emits a `DeprecationWarning` (via `warn_deprecated`, attributed to the caller, on the first read so it stays lazy; removed in a 3.x release, not before 2027-01-31); `econ_runs.get_stream_econ_run_monthly_export`, its one caller in `src/`, reads through `iter_pages`; the downstream MCP server calls only `iter_pages` (grep of its tracked files, 2026-12-14)
+If this was wrong, you will see: a `DeprecationWarning` naming `_get_items_iterator` in the MCP server's test run or logs (a call site that still uses it), or a warning raised from inside this package (a call left in `src/`)
+
 Severity: medium
 Opened: 2026-11-21
 
@@ -37,5 +40,5 @@ maintainer. Close it when the "Still open" list is empty.
 
 ## Still open
 
-1. **Deprecation of `_get_items_iterator`:** start the warning after the downstream MCP server moves its call
-   sites to `iter_pages`. **Recommendation:** move those call sites when that server next updates the helper.
+None. The last item, the deprecation of `_get_items_iterator`, was done on 2026-12-14: the MCP server had moved to
+`iter_pages` (its `tools/context.py` and every test fake), so the warning was started.

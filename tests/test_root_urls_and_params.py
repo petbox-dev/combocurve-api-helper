@@ -20,9 +20,9 @@ Two defects motivated these, both live-verified against api.combocurve.com on
 from typing import Any, Optional, cast
 
 import pytest
-import requests
 from pytest import MonkeyPatch
 
+from combocurve_api_helper import _transport
 from combocurve_api_helper.base import APIBase, _drop_params_already_in_url
 from tests.http_fakes import FakeResponse, make_offline_api
 
@@ -37,7 +37,7 @@ def _capture_requests(monkeypatch: MonkeyPatch) -> list[tuple[str, Any]]:
         calls.append((url, kwargs.get('params')))
         return FakeResponse(200, [])
 
-    monkeypatch.setattr(requests, 'request', fake_request)
+    monkeypatch.setattr(_transport, '_http_request', fake_request)
     return calls
 
 

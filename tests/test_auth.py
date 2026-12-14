@@ -62,7 +62,7 @@ class FakeTokenEndpoint:
     """Replaces `requests.post` for the token request; records each call and returns `responses` in turn.
 
     Kept local rather than on `tests/http_fakes.py`: the token fetch calls `requests.post` (not the
-    transport's `requests.request`) with form keywords the recording transport does not take, and the last
+    transport's `_transport._http_request`) with form keywords the recording transport does not take, and the last
     response repeats so that a test can count fetches without queueing one response per fetch."""
 
     def __init__(self, *responses: FakeResponse) -> None:

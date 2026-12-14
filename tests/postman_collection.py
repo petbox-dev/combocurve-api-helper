@@ -1,6 +1,9 @@
 """The ComboCurve Postman collection, fetched once per test session, and the path normalization the
 route tests compare by.
 
+pytest is imported only inside `collection_requests`, the one function that skips a test, so that
+`scripts/generate_route_coverage.py` can import this module without pytest.
+
 The collection is never vendored. Three tests read it (`test_docstring_slugs.py`,
 `test_route_paths.py`, `test_published_routes_are_wrapped.py`); `collection_requests` skips the caller
 when it cannot be fetched. The result of the first fetch, a failure included, is kept for the
@@ -13,7 +16,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Optional
 
-import pytest
 import requests
 
 # Mirrors scripts/generate_docstrings.py COLLECTION_URL.
@@ -100,6 +102,10 @@ def fetch_collection() -> _CollectionFetch:
 def collection_requests() -> list[Operation]:
     """(item name, request) for every operation in the collection. Skips the calling test when the
     collection is unavailable; the first outcome, a failure included, is kept for the session."""
+    # Imported here, not at module load: `scripts/generate_route_coverage.py` imports this module and must run
+    # without pytest installed.
+    import pytest
+
     global _fetch_outcome
     if _fetch_outcome is None:
         _fetch_outcome = fetch_collection()

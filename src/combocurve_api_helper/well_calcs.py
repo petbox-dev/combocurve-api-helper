@@ -109,8 +109,8 @@ class WellCalcs(APIBase):
         """
         Returns the status of a company well calcs run started through the API: `jobId`, `status`, `progress` (0
         to 100), `createdAt`, `startedAt`, `completedAt` and, when final, `result` (`wellCount`) or `error`. A
-        run reads `pending` (progress 0, no `completedAt`), then `successful` (progress 100, `result:
-        {"wellCount": n}`). A job id that is not a company run, a project run's included, answers 404
+        run of one or two wells read `pending` (progress 0, no `completedAt`), then `successful` (progress 100,
+        `result: {"wellCount": n}`). A job id that is not a company run, a project run's included, answers 404
         `WellCalcsRunNotFoundError`.
 
         https://docs.api.combocurve.com/api/get-well-calcs-run-status
@@ -131,15 +131,18 @@ class WellCalcs(APIBase):
         """
         return self._get_items(self.get_well_calcs_run_status_url(job_id))[0]
 
-    # Provenance: `successful` for a good run, seen live 2026-12-08.
+    # Provenance: seen live 2026-12-08: `successful` for a good run, and a run of one or two wells finished within
+    # about two seconds (the duration guide in the docstring).
     def wait_for_well_calcs_run(
         self, job_id: str, timeout_seconds: float = JOB_WAIT_TIMEOUT_SECONDS, poll_seconds: float = JOB_POLL_SECONDS
     ) -> Item:
         """
-        Polls `get_well_calcs_run_status` every `poll_seconds` until the run is no longer `pending` or
-        `running`, and returns it; check its `status` (`successful` for a good run) and `error`. Raises
+        Polls `get_well_calcs_run_status` at growing intervals from `poll_seconds` until the run is no longer `pending`
+        or `running`, and returns it; check its `status` (`successful` for a good run) and `error`. Raises
         `TimeoutError` when it has not finished within `timeout_seconds`. Not an API route: it calls the status
         route repeatedly.
+
+        As a guide for `timeout_seconds`: the runs of one or two wells seen finished within about two seconds.
         """
         return self._wait_for_job(
             lambda: self.get_well_calcs_run_status(job_id), timeout_seconds, poll_seconds, f'well calcs run {job_id}'
@@ -196,8 +199,8 @@ class WellCalcs(APIBase):
         poll_seconds: float = JOB_POLL_SECONDS,
     ) -> Item:
         """
-        Polls `get_project_well_calcs_run_status` every `poll_seconds` until the run is no longer `pending`
-        or `running`, and returns it (see `wait_for_well_calcs_run`). Raises `TimeoutError` when it has not
+        Polls `get_project_well_calcs_run_status` at growing intervals from `poll_seconds` until the run is no longer
+        `pending` or `running`, and returns it (see `wait_for_well_calcs_run`). Raises `TimeoutError` when it has not
         finished within `timeout_seconds`. Not an API route.
         """
         return self._wait_for_job(

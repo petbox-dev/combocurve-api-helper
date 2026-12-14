@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import copy
 from types import MappingProxyType
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, TypeVar, cast
 
 import requests
 
 from ._deprecation import warn_deprecated
+from ._partial_write import PartialWriteError
+from ._transport import _HeaderFetch, _request_was_never_sent, _status_may_have_applied
 from .base import WELL_FILTER_LIMIT, Item, ItemList, WriteError, WriteResponse
 from .forecasts import GET_LIMIT_OUTPUTS_ARIES
 from .type_curve_conversions import (
@@ -26,7 +28,7 @@ from .type_curve_conversions import (
     representative_well_from_v2,
     volumes_to_v1,
 )
-from .typecurves import TypeCurves, _error_name
+from .typecurves import TYPE_CURVE_BATCH_LIMIT, TypeCurves, _error_name
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -69,20 +71,145 @@ def _is_lookup_table_not_found(error: requests.HTTPError) -> bool:
     )
 
 
-def _stage_failure_result(error: requests.RequestException, stage: str, location: str) -> Item:
-    """A failed result for a stage whose request failed as a whole. `mayHaveApplied` is True unless
-    the server answered with an HTTP error status (as `_batch._whole_chunk_failure` marks it)."""
+def _stage_failure_result(error: Exception, stage: str, location: str, *, may_have_applied: bool | None = None) -> Item:
+    """A failed result for a stage whose request failed as a whole. Every stage is a write, so `mayHaveApplied`
+    follows the batched writes (`_transport._send_batch_chunk`): True for a 5xx, for a connection lost after
+    the request was sent and for an error that is not a `requests` error (when it came is not known), False for a
+    4xx and for a request that was never sent. `may_have_applied` overrides it (the failed request of a split
+    write, from its `PartialWriteError`)."""
     response = error.response if isinstance(error, requests.HTTPError) else None
     if response is not None:
         status, message = response.status_code, _error_message(response)
+        applied = _status_may_have_applied(status, 'post')
     else:
         status, message = 0, f'{type(error).__name__}: {error}'
+        applied = not _request_was_never_sent(error) if isinstance(error, requests.RequestException) else True
     return {
         'status': 'Error',
         'code': status,
         'errors': [{'name': f'{stage}Error', 'message': message, 'location': location}],
-        'mayHaveApplied': response is None,
+        'mayHaveApplied': applied if may_have_applied is None else may_have_applied,
     }
+
+
+def _not_sent_result(error: Exception, stage: str, location: str) -> Item:
+    """The result of a record whose request was never sent, because an earlier request of its stage failed:
+    nothing reached the server, so `mayHaveApplied` is False and it can be sent again."""
+    return {
+        'status': 'Error',
+        'code': 0,
+        'errors': [
+            {
+                'name': f'{stage}NotSent',
+                'message': f'not sent: an earlier request of this stage failed ({type(error).__name__}: {error})',
+                'location': location,
+            }
+        ],
+        'mayHaveApplied': False,
+    }
+
+
+def _unreadable_answer_result(stage: str, location: str) -> Item:
+    """The result of a record whose request was answered with a success status but whose envelope could not be
+    read (or could not be matched to the records): the server took the request, so the record may have been
+    written."""
+    return {
+        'status': 'Error',
+        'code': 0,
+        'errors': [
+            {
+                'name': f'{stage}UnreadableAnswer',
+                'message': (
+                    "the server's answer to this record's request was unreadable: the server may have applied it"
+                ),
+                'location': location,
+            }
+        ],
+        'mayHaveApplied': True,
+    }
+
+
+def _readable_envelope(response: requests.Response) -> WriteResponse | None:
+    """The 207 envelope of one stage response, or None when its body is not JSON or holds no envelope (an object
+    with a `results` list, alone or as the one element of a list)."""
+    try:
+        decoded: object = response.json()
+    except ValueError:
+        return None
+    if isinstance(decoded, list) and len(decoded) == 1:
+        decoded = decoded[0]
+    if not isinstance(decoded, dict) or not isinstance(decoded.get('results'), list):
+        return None
+    return cast('WriteResponse', decoded)
+
+
+def _place_stage_responses(
+    responses: Sequence[requests.Response],
+    positions: Sequence[int],
+    stage: str,
+    results: list[Item | None],
+    general_errors: list[WriteError],
+) -> None:
+    """Put the answers of a stage's requests back at the input positions they were sent for: request k carried
+    the records `positions[k * TYPE_CURVE_BATCH_LIMIT:(k + 1) * TYPE_CURVE_BATCH_LIMIT]`.
+
+    A response that cannot be read (`_readable_envelope`) is not skipped: skipping it would pair every later
+    envelope with the records of the request before it. That record and every one after it in `positions` gets
+    `_unreadable_answer_result` (`mayHaveApplied` True), the readable envelopes after it included, since their
+    pairing is no longer certain. The same holds for every position when the number of responses is not one per
+    request (a `Link` page of a write), which breaks the pairing from the start. A readable envelope whose
+    `results` list differs in length from its request's records is `_batch`'s length rule (`_place_results`):
+    every record of that request gets `_unpaired_result` (`mayHaveApplied` True, `code` 0), with no positional
+    pairing; the other requests' envelopes are still placed, since response k answers request k."""
+    request_count = -(-len(positions) // TYPE_CURVE_BATCH_LIMIT)
+    placed = 0
+    if len(responses) == request_count:
+        for response in responses:
+            envelope = _readable_envelope(response)
+            if envelope is None:
+                break
+            request_positions = positions[placed : placed + TYPE_CURVE_BATCH_LIMIT]
+            _place_results(envelope, request_positions, stage, results, general_errors)
+            placed += len(request_positions)
+    for position in positions[placed:]:
+        results[position] = _unreadable_answer_result(stage, f'[{position}]')
+
+
+def _place_stage_failure(
+    error: Exception,
+    stage: str,
+    positions: Sequence[int],
+    results: list[Item | None],
+    general_errors: list[WriteError],
+    *,
+    failed_before_send: bool = False,
+) -> None:
+    """Record a stage whose requests raised. `positions` are the input positions of the stage's own records, in
+    the order they were sent (the creates, or the updates, of a mixed `put_type_curves`).
+
+    A `PartialWriteError` (a split write whose later request failed, whatever exception type it wraps) keeps the
+    answers of the requests that were answered. Its `records_applied` counts within the stage's own records, so
+    those answers go to `positions[:records_applied]` (`_place_stage_responses`, read from `responses`). The failed
+    request's records, `positions[records_applied:records_applied + TYPE_CURVE_BATCH_LIMIT]`, get the failure with
+    `mayHaveApplied` from `failed_request_may_have_applied`. Any other error, of any type, is the stage's first
+    request failing: its records get the failure (`_stage_failure_result`: `mayHaveApplied` True for an error that
+    is not a `requests` error), with `mayHaveApplied` False when `failed_before_send` (the auth-header fetch raised,
+    so nothing was sent, as in `_transport._send_batch_chunk`). The records after the failed request were never
+    sent: `_not_sent_result`, `mayHaveApplied` False."""
+    if isinstance(error, PartialWriteError):
+        applied = error.records_applied
+        _place_stage_responses(error.responses, positions[:applied], stage, results, general_errors)
+        failed_may_have_applied: bool | None = error.failed_request_may_have_applied
+    else:
+        applied = 0
+        failed_may_have_applied = False if failed_before_send else None
+    failed_end = applied + TYPE_CURVE_BATCH_LIMIT
+    for position in positions[applied:failed_end]:
+        results[position] = _stage_failure_result(
+            error, stage, f'[{position}]', may_have_applied=failed_may_have_applied
+        )
+    for position in positions[failed_end:]:
+        results[position] = _not_sent_result(error, stage, f'[{position}]')
 
 
 def _error_message(response: requests.Response | None) -> str:
@@ -97,19 +224,46 @@ def _error_message(response: requests.Response | None) -> str:
     return str(payload)[:500]
 
 
+def _unpaired_result(stage: str, location: str, result_count: int, record_count: int) -> Item:
+    """The result of a record whose request was answered with a success status and an envelope whose `results`
+    list differs in length from the request's records: no result can be paired with a record, so the record may
+    have been written (`_batch.chunk_from_207_body` applies the same rule to a batched chunk)."""
+    return {
+        'status': 'Error',
+        'code': 0,
+        'errors': [
+            {
+                'name': f'{stage}UnpairedResults',
+                'message': (
+                    f'the server answered {result_count} results for {record_count} records, so the results could '
+                    'not be paired with the records: the server may have applied this record'
+                ),
+                'location': location,
+            }
+        ],
+        'mayHaveApplied': True,
+    }
+
+
 def _place_results(
-    envelopes: Sequence[WriteResponse],
+    envelope: WriteResponse,
     positions: Sequence[int],
+    stage: str,
     results: list[Item | None],
     general_errors: list[WriteError],
 ) -> None:
-    """Put each envelope result back at its input position. A live v2 envelope can lack
-    `generalErrors`, hence `.get`."""
-    flat_results = [result for envelope in envelopes for result in envelope.get('results', [])]
-    for position, result in zip(positions, flat_results):
-        results[position] = result
-    for envelope in envelopes:
-        general_errors.extend(envelope.get('generalErrors', []))
+    """Put the results of one request's envelope back at the input positions of the records it carried. When the
+    `results` list differs in length from `positions`, no result is placed: each record gets `_unpaired_result`
+    (`mayHaveApplied` True), as `_batch.chunk_from_207_body` treats a chunk, since `results[i]` answers record `i`
+    only when the lengths match. A live v2 envelope can lack `generalErrors`, hence `.get`."""
+    envelope_results = envelope.get('results', [])
+    if len(envelope_results) == len(positions):
+        for position, result in zip(positions, envelope_results):
+            results[position] = result
+    else:
+        for position in positions:
+            results[position] = _unpaired_result(stage, f'[{position}]', len(envelope_results), len(positions))
+    general_errors.extend(envelope.get('generalErrors', []))
 
 
 class TypeCurvesV1Compatibility(TypeCurves):
@@ -212,13 +366,56 @@ class TypeCurvesV1Compatibility(TypeCurves):
         Deprecated: v1 upsert by name. Names that exist are merged with `patch_type_curves` (v2
         merges where v1 replaced: a stored field the record leaves out stays); the rest are created.
         v1 `fits` are then written with `put_type_curve_fits`; v1 `normalizations` are not written.
+        An empty `data` raises `ValueError` before any request.
 
         https://docs.api.combocurve.com/api/patch-v2-type-curves-batch
         """
         warn_deprecated(_deprecation_message('put_type_curves', 'patch_type_curves / post_type_curves'))
         return self._write_v1_type_curves(project_id, data, replace_by_name=True)
 
+    def _write_v1_stage(
+        self,
+        method: str,
+        url: str,
+        stage: str,
+        positions: Sequence[int],
+        bodies: ItemList,
+        results: list[Item | None],
+        general_errors: list[WriteError],
+    ) -> None:
+        """Send one stage (the creates as a POST, the updates as a PATCH, to the v2 batch route, in requests of
+        `TYPE_CURVE_BATCH_LIMIT`, as `TypeCurves.post_type_curves` / `patch_type_curves` send them) and place each
+        record's answer at its input position. The responses are read here, after the requests, rather than by
+        `_post_items`: that parse raises at a body that is not JSON, which stopped the later requests and lost
+        the answers already received. A failure of a request is placed by `_place_stage_failure`; every
+        `Exception` is caught (a `PartialWriteError` of whatever type it wraps, a `requests` error, a refused token,
+        any other error), so a failed stage never loses the results of the stages before it.
+        `KeyboardInterrupt` and `SystemExit` are not caught. The headers are fetched through a
+        `_transport._HeaderFetch`, so an error of the auth-header fetch on the stage's first request reads as not
+        sent (`mayHaveApplied` False)."""
+        responses: list[requests.Response] = []
+        header_fetch = _HeaderFetch(self._auth_headers)
+        try:
+            for response in self._request_items_pages_chunks(
+                method,
+                url,
+                [bodies[position] for position in positions],
+                chunksize=TYPE_CURVE_BATCH_LIMIT,
+                header_fetch=header_fetch,
+            ):
+                responses.append(response)
+        except Exception as error:
+            _place_stage_failure(
+                error, stage, positions, results, general_errors, failed_before_send=header_fetch.failed
+            )
+        else:
+            _place_stage_responses(responses, positions, stage, results, general_errors)
+
     def _write_v1_type_curves(self, project_id: str, data: ItemList, replace_by_name: bool) -> list[WriteResponse]:
+        """The v1 write: an empty `data` is refused before any request (`put_type_curves` read the type curves
+        first). A split create or patch that fails on a later request keeps the earlier results
+        (`_place_stage_failure`)."""
+        self._require_records(data, 'type curve')
         fits_bodies = [fits_from_v1(record) if 'fits' in record else None for record in data]
         bodies: ItemList = [
             {field: copy.deepcopy(value) for field, value in record.items() if field not in _V1_TYPE_CURVE_ONLY_FIELDS}
@@ -239,25 +436,13 @@ class TypeCurvesV1Compatibility(TypeCurves):
 
         results: list[Item | None] = [None] * len(bodies)
         general_errors: list[WriteError] = []
-        if create_positions:
-            try:
-                envelopes = TypeCurves.post_type_curves(
-                    self, project_id, [bodies[position] for position in create_positions]
-                )
-            except requests.RequestException as error:
-                for position in create_positions:
-                    results[position] = _stage_failure_result(error, 'Create', f'[{position}]')
-            else:
-                _place_results(envelopes, create_positions, results, general_errors)
-        if update_positions:
-            try:
-                envelopes = self.patch_type_curves(project_id, [bodies[position] for position in update_positions])
-            except requests.RequestException as error:
-                for position in update_positions:
-                    results[position] = _stage_failure_result(error, 'Patch', f'[{position}]')
-            else:
-                _place_results(envelopes, update_positions, results, general_errors)
+        url = self.get_type_curves_batch_url(project_id)
+        for method, stage, positions in (('post', 'Create', create_positions), ('patch', 'Patch', update_positions)):
+            if positions:
+                self._write_v1_stage(method, url, stage, positions, bodies, results, general_errors)
 
+        # A guard: every stage places a result at each of its positions (an envelope of the wrong length gives
+        # `_unpaired_result`), so no record is left without one; were one left, it is reported, not dropped.
         for position, result in enumerate(results):
             if result is None:
                 results[position] = {

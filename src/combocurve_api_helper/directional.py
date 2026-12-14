@@ -220,8 +220,9 @@ class Directional(APIBase):
         list raises `ValueError` before anything is sent. A `data` of more than 250 records is sent in requests
         of 250, one envelope per request (read `successCount` and `failedCount` of every envelope, not only the
         first): the route answers a longer request with a whole-request 400 `RecordCountError`, and the records
-        are independent, so a split is safe. If a later request fails, the earlier ones stay applied and their
-        envelopes are lost with the raised error; the route upserts, so sending the whole `data` again is safe.
+        are independent, so a split is safe. If a later request fails, the earlier ones stay applied and the
+        error is a `PartialWriteError` of the type raised, carrying their envelopes and `records_applied`; the
+        route upserts, so sending the whole `data` again is also safe.
 
         The well is found by `chosenID`, `dataSource` and `projectID`. A well with no survey gets one
         (`status` `created`, `code` 201); a well that has one has it replaced (`updated`, 200; the arrays are
@@ -292,7 +293,9 @@ class Directional(APIBase):
             "successCount": 123
         }
         """
-        self._require_records(data, 'directional survey')
+        if isinstance(data, dict):  # type: ignore[unreachable]  # runtime guard for untyped callers
+            # Chunking a dict iterates its keys: the batch went out as the record's key names.
+            raise ValueError('data must be a list of directional survey records, not one record')
         url = self.get_directional_surveys_batch_url()
         return cast('list[WriteResponse]', self._post_items(url, data, BATCH_WRITE_LIMIT))
 

@@ -147,7 +147,8 @@ def test_delete_scenario_model_assignments_sends_the_array_body(monkeypatch: Mon
 def test_an_empty_assignment_list_is_refused_before_any_request(monkeypatch: MonkeyPatch, method_name: str) -> None:
     recorder = install_recording_transport(monkeypatch, FakeResponse(207, []))
 
-    with pytest.raises(ValueError, match='data must hold at least one assignment record'):
+    # The PUT is refused by `_request_items_pages_chunks`, the DELETE by `_require_assignment_delete`.
+    with pytest.raises(ValueError, match=r'data must hold at least one (assignment )?record'):
         getattr(make_offline_api(), method_name)(PROJECT_ID, SCENARIO_ID, [])
 
     assert recorder.calls == []
@@ -176,7 +177,7 @@ def test_get_forecast_wells_takes_the_module_limit_and_sorts_by_well_name(monkey
     assert [well['wellName'] for well in result] == ['Sample Well 1', 'Sample Well 2']
     assert recorder.calls[0].method == 'GET'
     assert recorder.calls[0].url.endswith(f'/forecasts/{FORECAST_ID}/wells?state=TX')
-    assert recorder.calls[0].params == {'take': 200}
+    assert recorder.calls[0].params == {'take': 1000}  # forecasts.GET_LIMIT_FORECAST_WELLS
 
 
 def test_count_forecast_wells_reads_the_head_count(monkeypatch: MonkeyPatch) -> None:

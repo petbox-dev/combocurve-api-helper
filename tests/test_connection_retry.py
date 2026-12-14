@@ -15,6 +15,7 @@ import requests
 import urllib3.exceptions
 from pytest import MonkeyPatch
 
+from combocurve_api_helper import _transport
 from combocurve_api_helper._batch import _RateLimitState
 from combocurve_api_helper._transport import (
     _CALL_DEADLINE_SECONDS,
@@ -37,7 +38,7 @@ def _never_sent_error() -> requests.ConnectionError:
 
 
 class _Script:
-    """A fake `requests.request` that raises or returns the scripted outcomes in order.
+    """A fake `_transport._http_request` that raises or returns the scripted outcomes in order.
 
     Kept local rather than on `tests/http_fakes.RecordingTransport` (which can also raise a queued
     exception): with a `FakeClock` each send here advances the clock and ends in a `ReadTimeout` when it
@@ -83,7 +84,7 @@ def _install(
     monkeypatch: MonkeyPatch, outcomes: list[Any], clock: Optional[FakeClock] = None, seconds_per_call: float = 0.0
 ) -> _Script:
     script = _Script(outcomes, clock, seconds_per_call)
-    monkeypatch.setattr(requests, 'request', script)
+    monkeypatch.setattr(_transport, '_http_request', script)
     return script
 
 
@@ -143,7 +144,7 @@ def test_a_write_that_was_never_sent_is_sent_again(
 
 
 def test_an_http_error_status_is_not_a_connection_failure(monkeypatch: MonkeyPatch, sleeps: list[float]) -> None:
-    # `requests.request` returns a response for a 400; the HTTPError comes from `raise_for_status`.
+    # The send returns a response for a 400; the HTTPError comes from `raise_for_status`.
     api = make_offline_api()
     script = _install(monkeypatch, [FakeResponse(400, {})])
     with pytest.raises(requests.HTTPError):

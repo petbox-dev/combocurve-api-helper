@@ -128,6 +128,11 @@ def _builder_for(method_name: str, slug: str) -> tuple[str, Callable[..., str]] 
     return None, None
 
 
+# Arguments a builder checks against a fixed list, so a placeholder would be refused: a qualifier read refuses an
+# `econ_name` without qualifiers (`APIBase._qualifier_econ_name`).
+_PLACEHOLDER_BY_ARGUMENT = {'econ_name': 'capex'}
+
+
 def _built_path(builder: Callable[..., str]) -> str:
     """Call `builder` with placeholders for its required args and normalize the result."""
     # Required path arguments, plus an optional `str` path segment whose value is required in
@@ -144,7 +149,8 @@ def _built_path(builder: Callable[..., str]) -> str:
     # is all this checks, so the warning is noise here.
     with warnings.catch_warnings():
         warnings.simplefilter('ignore', UserWarning)
-        url = builder(ComboCurveAPI.__new__(ComboCurveAPI), *([PLACEHOLDER] * len(required)))
+        arguments = [_PLACEHOLDER_BY_ARGUMENT.get(name, PLACEHOLDER) for name in required]
+        url = builder(ComboCurveAPI.__new__(ComboCurveAPI), *arguments)
 
     base = ComboCurveAPI.API_BASE_URL.rsplit('/v1', 1)[0]
 

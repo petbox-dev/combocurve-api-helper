@@ -6,7 +6,8 @@
         "methodBase": "general_options",
         "hasCrud": true,
         "assignable": false,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": false
     },
     {
         "qualifier": "actualOrForecast",
@@ -15,7 +16,8 @@
         "methodBase": "actual_forecast",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": true
     },
     {
         "qualifier": "capex",
@@ -24,7 +26,8 @@
         "methodBase": "capex",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": true
     },
     {
         "qualifier": "dates",
@@ -33,7 +36,8 @@
         "methodBase": "date_settings",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": true
     },
     {
         "qualifier": "depreciation",
@@ -42,7 +46,8 @@
         "methodBase": "depreciation",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": true
     },
     {
         "qualifier": "differentials",
@@ -51,7 +56,8 @@
         "methodBase": "differentials",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": true
     },
     {
         "qualifier": "emission",
@@ -60,7 +66,8 @@
         "methodBase": "emissions",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": false
+        "hasCompanyRoute": false,
+        "hasQualifiers": true
     },
     {
         "qualifier": "escalation",
@@ -69,7 +76,8 @@
         "methodBase": "escalations",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": true
     },
     {
         "qualifier": "expenses",
@@ -78,7 +86,8 @@
         "methodBase": "expenses",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": true
     },
     {
         "qualifier": "forecast",
@@ -87,7 +96,8 @@
         "methodBase": null,
         "hasCrud": false,
         "assignable": false,
-        "hasCompanyRoute": false
+        "hasCompanyRoute": false,
+        "hasQualifiers": true
     },
     {
         "qualifier": "fluidModel",
@@ -96,7 +106,8 @@
         "methodBase": "fluid",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": false
+        "hasCompanyRoute": false,
+        "hasQualifiers": false
     },
     {
         "qualifier": "network",
@@ -105,7 +116,8 @@
         "methodBase": null,
         "hasCrud": false,
         "assignable": false,
-        "hasCompanyRoute": false
+        "hasCompanyRoute": false,
+        "hasQualifiers": true
     },
     {
         "qualifier": "operations",
@@ -114,7 +126,8 @@
         "methodBase": "operations",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": true
     },
     {
         "qualifier": "ownershipReversion",
@@ -123,7 +136,8 @@
         "methodBase": "ownership_reversions",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": true
     },
     {
         "qualifier": "pricing",
@@ -132,7 +146,8 @@
         "methodBase": "pricing",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": true
     },
     {
         "qualifier": "productionTaxes",
@@ -141,7 +156,8 @@
         "methodBase": "production_taxes",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": true
     },
     {
         "qualifier": "pSeries",
@@ -150,7 +166,8 @@
         "methodBase": null,
         "hasCrud": false,
         "assignable": false,
-        "hasCompanyRoute": false
+        "hasCompanyRoute": false,
+        "hasQualifiers": true
     },
     {
         "qualifier": "reservesCategory",
@@ -159,7 +176,8 @@
         "methodBase": "reserves_categories",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": true
     },
     {
         "qualifier": "risking",
@@ -168,7 +186,8 @@
         "methodBase": "riskings",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": true
     },
     {
         "qualifier": "schedule",
@@ -177,7 +196,8 @@
         "methodBase": null,
         "hasCrud": false,
         "assignable": false,
-        "hasCompanyRoute": false
+        "hasCompanyRoute": false,
+        "hasQualifiers": true
     },
     {
         "qualifier": "streamProperties",
@@ -186,6 +206,7 @@
         "methodBase": "stream_properties",
         "hasCrud": true,
         "assignable": true,
-        "hasCompanyRoute": true
+        "hasCompanyRoute": true,
+        "hasQualifiers": true
     }
 ]
